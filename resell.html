@@ -10235,6 +10235,9 @@ async function initFarm(){
         <div class="admin-log-list">${(d.economy_alerts||[]).map(a=>`<div class="admin-log"><div class="admin-log-top"><b>${esc(a.severity)}</b><span>${new Date(Number(a.created_at||0)*1000).toLocaleString('ru-RU')}</span></div><div class="admin-log-detail">${esc(a.reason||'')} · +${number(a.delta||0)} ₽ · 1ч +${number(a.window_1h||0)} ₽ · 24ч +${number(a.window_24h||0)} ₽</div><div class="admin-log-tech">Источник: ${esc(a.source||'—')}</div></div>`).join('')||'<div class="profile-empty">Аномалий не зафиксировано.</div>'}</div>
         <div class="admin-section-title">Реферальная сеть</div>
         <div class="admin-assets-grid">${(d.economy_detail?.referrals||[]).map(r=>`<div class="admin-asset-group"><div class="admin-asset-head"><span>${esc(r.nickname||'Игрок')} · <code>${r.tg_id}</code></span><span>${r.is_banned?'BAN':'ACTIVE'}</span></div><div class="admin-asset-items"><div class="admin-asset-row"><span>Баланс: <b>${number(r.balance)} ₽</b><br>Заработано: ${number(r.total_earned)} ₽</span><span>~${number(r.hourly_income)} ₽/ч</span></div></div></div>`).join('')||'<div class="profile-empty">Рефералов нет.</div>'}</div>
+        <div class="admin-section-title">VICE CITY · COINS ЛИДЕРБОРДА</div>
+        <div class="admin-note">Текущий результат игрока за неделю: <b style="color:#b7ff6a">${number(d.vice_city_weekly_coins||0)} Coins</b>. Начисленные здесь Coins сразу учитываются в недельном лидерборде Vice City. Они не попадают в обмен на рубли и не меняют основной баланс.</div>
+        <div class="admin-action-grid"><input class="admin-input" id="adminViceCityCoins" type="number" min="1" step="1" inputmode="numeric" placeholder="Количество Coins"><button class="admin-btn primary" id="adminGiveViceCityCoins">НАЧИСЛИТЬ COINS</button></div>
         <div class="admin-section-title">Управление балансом</div>
         <div class="admin-note">Положительное число — начислить. Отрицательное — списать. Списание требует подтверждения и записывается в аудит.</div>
         <div class="admin-action-grid"><input class="admin-input" id="adminAmount" type="number" placeholder="Например: 100000 или -500000"><button class="admin-btn primary" id="adminGiveMoney">ПРИМЕНИТЬ</button></div>
@@ -10616,6 +10619,21 @@ async function initFarm(){
       return;
     }
     if(target && e.target.closest('#adminSendPersonalMessage')){ await sendAdminPersonalMessage(target); return; }
+    if(target && e.target.closest('#adminGiveViceCityCoins')){
+      const btn=e.target.closest('#adminGiveViceCityCoins');
+      const amount=Math.floor(Number($('#adminViceCityCoins')?.value||0));
+      if(!Number.isSafeInteger(amount)||amount<=0){showToast('Укажи положительное количество Coins');return;}
+      if(amount>1000000000){showToast('Максимум за одно начисление — 1 000 000 000 Coins');return;}
+      const reason=($('#adminReason')?.value||'Административное начисление Vice City Coins').trim();
+      if(!confirm(`Начислить игроку ${number(amount)} Vice City Coins?\n\nОни повлияют на недельную позицию в лидерборде, но не будут доступны для обмена на рубли.`))return;
+      btn.disabled=true;const oldText=btn.textContent;btn.textContent='НАЧИСЛЕНИЕ…';
+      try{
+        const result=await adminFetch(`/admin/player/${ADMIN_OWNER_ID}/${encodeURIComponent(target)}/vice-city-coins`,{method:'POST',body:JSON.stringify({amount,reason})});
+        showToast(`Начислено ${number(result.added||amount)} Coins · итого за неделю ${number(result.weekly_coins||0)}`);
+        await openAdminPlayer(target);
+      }catch(err){showToast(err.message||'Не удалось начислить Vice City Coins');btn.disabled=false;btn.textContent=oldText;}
+      return;
+    }
     if(target && e.target.closest('#adminGiveMoney')){
       const amount=Number($('#adminAmount')?.value||0); if(!amount){showToast('Укажи сумму');return;}
       const reason=($('#adminReason')?.value||'Админская корректировка баланса').trim();
