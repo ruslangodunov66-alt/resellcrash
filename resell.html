@@ -9968,7 +9968,7 @@ async function initFarm(){
       <div class="resell-broadcast-mark">R</div>
       <div class="resell-broadcast-kicker">RESSELL · АДМИНИСТРАЦИЯ</div>
       <div class="resell-broadcast-title">ОБНОВЛЕНИЕ ДЛЯ ИГРОКОВ</div>
-      <div class="resell-broadcast-sub">Здесь ты пишешь, что было обновлено в RESSELL. Игроки увидят это сообщение при следующем входе — один раз, отдельно от обычных уведомлений.</div>
+      <div class="resell-broadcast-sub">Сообщение будет отправлено каждому зарегистрированному Telegram-аккаунту напрямую от бота. Также оно останется в ленте обновлений RESSELL.</div>
       <input id="adminUpdateTitle" class="admin-input resell-broadcast-input" maxlength="80" placeholder="Заголовок · например: ТЕСТ НОВОЙ ТЕХНОЛОГИИ">
       <textarea id="adminUpdateMessage" class="admin-input resell-broadcast-textarea" maxlength="4000" placeholder="Напиши сообщение живым языком…
 
@@ -9977,7 +9977,7 @@ async function initFarm(){
 Если заметишь странное поведение или баг — не пугайся, это часть теста. Спасибо, что помогаешь нам сделать игру лучше."></textarea>
       <div class="resell-broadcast-counter"><span>СООБЩЕНИЕ ДЛЯ ВСЕХ</span><b id="adminUpdateCounter">0 / 4000</b></div>
       <div class="resell-broadcast-preview"><div class="resell-broadcast-preview-kicker">СООБЩЕНИЕ ОТ КОМАНДЫ</div><div id="adminBroadcastPreviewTitle" class="resell-broadcast-preview-title">Заголовок сообщения</div><div id="adminBroadcastPreviewBody" class="resell-broadcast-preview-body">Здесь появится текст, который увидят игроки.</div></div>
-      <button class="admin-btn primary resell-broadcast-publish" id="adminUpdatePublish">ОТПРАВИТЬ ВСЕМ ИГРОКАМ</button>
+      <div id="adminBroadcastStatus" class="admin-note" style="display:none;margin-top:8px"></div><button class="admin-btn primary resell-broadcast-publish" id="adminUpdatePublish">ОТПРАВИТЬ ВСЕМ В TELEGRAM</button>
     </div>`;
   }
   async function openAdminUpdateAnnouncement(){
@@ -10522,9 +10522,30 @@ async function initFarm(){
     if(e.target.closest('#adminUpdatePublish')){
       const btn=e.target.closest('#adminUpdatePublish'), message=(document.getElementById('adminUpdateMessage')?.value||'').trim(), title=(document.getElementById('adminUpdateTitle')?.value||'').trim() || 'Сообщение от администрации';
       if(!message){showToast('Напиши сообщение для игроков');return;}
-      btn.disabled=true; const oldText=btn.textContent; btn.textContent='ПУБЛИКАЦИЯ…';
-      try{ await adminFetch(`/admin/update-announcement/${ADMIN_OWNER_ID}`,{method:'POST',body:JSON.stringify({title,message})}); showToast('Сообщение отправлено всем игрокам'); closeModal(); }
-      catch(err){showToast(err.message||'Не удалось опубликовать обновление');btn.disabled=false;btn.textContent=oldText;}
+      if(!confirm('Отправить это сообщение всем зарегистрированным игрокам в Telegram от имени бота? Отправка начнётся сразу.'))return;
+      btn.disabled=true; const oldText=btn.textContent; btn.textContent='ЗАПУСК РАССЫЛКИ…';
+      const statusBox=document.getElementById('adminBroadcastStatus');
+      try{
+        const created=await adminFetch(`/admin/update-announcement/${ADMIN_OWNER_ID}`,{method:'POST',body:JSON.stringify({title,message})});
+        const campaignId=Number(created.campaign?.campaign_id||0);
+        if(!campaignId)throw new Error('Сервер не вернул номер рассылки');
+        if(statusBox){statusBox.style.display='block';statusBox.textContent=`Рассылка №${campaignId}: подготовлено ${Number(created.campaign.total||0)} получателей. Отправляем от имени бота…`;}
+        btn.textContent='РАССЫЛКА ИДЁТ…';
+        const poll=async()=>{
+          try{
+            const result=await adminFetch(`/admin/telegram-broadcast/${ADMIN_OWNER_ID}/${campaignId}`);
+            const c=result.campaign||{};
+            if(statusBox)statusBox.textContent=`Рассылка №${campaignId}: отправлено ${Number(c.sent||0)} из ${Number(c.total||0)} · ошибок ${Number(c.failed||0)} · ожидают ${Number(c.pending||0)}${Number(c.unknown||0)?' · статус неизвестен '+Number(c.unknown):''}`;
+            if(c.status==='done'||c.status==='partial'){
+              btn.disabled=false;btn.textContent=oldText;
+              showToast(c.status==='done'?`Готово: отправлено ${c.sent}/${c.total}`:`Завершено частично: ${c.sent} отправлено, ${c.failed} ошибок`);
+              return;
+            }
+            setTimeout(poll,2500);
+          }catch(err){if(statusBox)statusBox.textContent='Не удалось обновить статус. Рассылка продолжает выполняться на сервере; номер: '+campaignId;btn.disabled=false;btn.textContent=oldText;}
+        };
+        setTimeout(poll,1200);
+      }catch(err){showToast(err.message||'Не удалось запустить Telegram-рассылку');btn.disabled=false;btn.textContent=oldText;}
       return;
     }
     if(e.target.closest('#adminMaintenanceBtn')){
