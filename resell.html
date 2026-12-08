@@ -24544,7 +24544,7 @@ main.app{padding-top:0!important;padding-block-start:0!important}
 </style>
 
 
-<!-- RESSELL WINTER UPDATE — lightweight snowfall + visual surface accumulation -->
+<!-- RESSELL WINTER UPDATE — viewport snow + element-relative surface accumulation -->
 <style id="resell-winter-update-v1">
   #resell-winter-canvas{
     position:fixed;inset:0;width:100%;height:100%;
@@ -24566,18 +24566,18 @@ main.app{padding-top:0!important;padding-block-start:0!important}
   canvas.setAttribute('aria-hidden','true');
   document.body.appendChild(canvas);
   var ctx=canvas.getContext('2d',{alpha:true,desynchronized:true});
-  if(!ctx) return;
+  if(!ctx){canvas.remove();return;}
 
-  var flakes=[], ledges=[], width=0, height=0, dpr=1;
-  var lastFrame=0, lastScan=0, lastDepth=0, raf=0;
+  var flakes=[], surfaces=[], width=0, height=0, dpr=1;
+  var lastFrame=0, lastScan=0, raf=0, startedAt=Date.now();
   var reduced=!!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   var saveData=!!(navigator.connection && navigator.connection.saveData);
   var lowPower=saveData || (navigator.deviceMemory && navigator.deviceMemory<=2);
   var maxFlakes=lowPower?12:24;
   var fpsInterval=lowPower?66:40;
-  var start=Date.now();
+  var destroyed=false;
 
-  function random(min,max){return min+Math.random()*(max-min)}
+  function random(min,max){return min+Math.random()*(max-min);}
   function resize(){
     width=Math.max(1,window.innerWidth||document.documentElement.clientWidth||1);
     height=Math.max(1,window.innerHeight||document.documentElement.clientHeight||1);
@@ -24589,70 +24589,79 @@ main.app{padding-top:0!important;padding-block-start:0!important}
     ctx.setTransform(dpr,0,0,dpr,0,0);
     seedFlakes();
     scanSurfaces(true);
+    ctx.clearRect(0,0,width,height);
   }
   function makeFlake(randomY){
     return {
-      x:random(0,width), y:randomY?random(-height,height):random(-24,-4),
+      x:random(0,width),y:randomY?random(-height,height):random(-24,-4),
       r:random(.8,lowPower?1.8:2.25),
       vy:random(.38,lowPower?1.05:1.35),
-      vx:random(-.22,.22), phase:random(0,Math.PI*2),
-      sway:random(.18,.62), alpha:random(.34,.76),
-      spin:random(-.012,.012)
+      vx:random(-.22,.22),phase:random(0,Math.PI*2),
+      sway:random(.18,.62),alpha:random(.34,.76)
     };
   }
   function seedFlakes(){
     flakes=[];
     for(var i=0;i<maxFlakes;i++) flakes.push(makeFlake(true));
   }
+
   var surfaceSelector=[
     '.glass','.game-card','.balance','.hero','.roadmap','.farm-panel',
     '.section','.modal','.sheet','.panel','.card',
     '[class*="panel"]','[class*="card"]','[class*="tile"]',
     '.header','nav'
   ].join(',');
+
+  /*
+   * Keep element references, never viewport coordinates. A fixed canvas is
+   * only the renderer; every ledge is positioned from its element's current
+   * client rect on every rendered frame. This also handles nested scrollers,
+   * sticky elements, transforms and cards returning from outside the viewport.
+   */
   function scanSurfaces(force){
     var now=Date.now();
-    if(!force && now-lastScan<1450) return;
+    if(!force && now-lastScan<1800) return;
     lastScan=now;
-    ledges=[];
     var nodes=document.querySelectorAll(surfaceSelector);
+    var next=[];
     var cap=lowPower?24:42;
-    for(var i=0;i<nodes.length && ledges.length<cap;i++){
+    for(var i=0;i<nodes.length && next.length<cap;i++){
       var el=nodes[i];
-      if(el===canvas || el.closest('#resell-winter-canvas')) continue;
+      if(!el || el===canvas || el.closest('#resell-winter-canvas')) continue;
       var r=el.getBoundingClientRect();
-      if(r.width<48 || r.height<26 || r.bottom<0 || r.top>height || r.right<0 || r.left>width) continue;
+      if(r.width<48 || r.height<26 || r.width>width*1.08 || r.height>height*3) continue;
       var cs=window.getComputedStyle(el);
       if(cs.display==='none' || cs.visibility==='hidden' || Number(cs.opacity)===0) continue;
-      if(r.width>width*1.08 || r.height>height*.92) continue;
-      ledges.push({
-        x:Math.max(0,r.left+2), y:Math.max(0,r.top-1),
-        w:Math.min(width-Math.max(0,r.left+2),r.width-4),
-        radius:Math.min(12,parseFloat(cs.borderTopLeftRadius)||5)
-      });
+      next.push({el:el,radius:Math.min(12,parseFloat(cs.borderTopLeftRadius)||5)});
     }
+    surfaces=next;
   }
   function drawLedges(now){
-    var depth=Math.min(lowPower?3.2:5.2, .65+(now-start)/26000);
-    if(now-lastDepth<1000 && Math.abs(depth-lastDepth)<.025) depth=lastDepth;
-    lastDepth=depth;
-    for(var i=0;i<ledges.length;i++){
-      var l=ledges[i];
-      if(l.w<12) continue;
-      var d=Math.min(depth,Math.max(1.2,l.w*.025));
+    var depth=Math.min(lowPower?3.2:5.2,.65+(now-startedAt)/26000);
+    for(var i=0;i<surfaces.length;i++){
+      var item=surfaces[i],el=item.el;
+      if(!el || !el.isConnected) continue;
+      var r=el.getBoundingClientRect();
+      if(r.width<48 || r.height<26 || r.bottom<0 || r.top>height || r.right<0 || r.left>width) continue;
+      var x=Math.max(0,r.left+2);
+      var right=Math.min(width,r.right-2);
+      var w=right-x;
+      if(w<12) continue;
+      var y=r.top-1;
+      var d=Math.min(depth,Math.max(1.2,w*.025));
       ctx.beginPath();
-      ctx.moveTo(l.x,l.y+1);
-      ctx.quadraticCurveTo(l.x+2,l.y-d*.35,l.x+6,l.y-d);
-      ctx.lineTo(l.x+l.w-7,l.y-d);
-      ctx.quadraticCurveTo(l.x+l.w-2,l.y-d*.4,l.x+l.w,l.y+1);
-      ctx.lineTo(l.x+l.w,l.y+2);
-      ctx.quadraticCurveTo(l.x+l.w*.72,l.y+d*.7,l.x+l.w*.48,l.y+d*.35);
-      ctx.quadraticCurveTo(l.x+l.w*.2,l.y+d*.8,l.x,l.y+2);
+      ctx.moveTo(x,y+1);
+      ctx.quadraticCurveTo(x+2,y-d*.35,x+6,y-d);
+      ctx.lineTo(x+w-7,y-d);
+      ctx.quadraticCurveTo(x+w-2,y-d*.4,x+w,y+1);
+      ctx.lineTo(x+w,y+2);
+      ctx.quadraticCurveTo(x+w*.72,y+d*.7,x+w*.48,y+d*.35);
+      ctx.quadraticCurveTo(x+w*.2,y+d*.8,x,y+2);
       ctx.closePath();
       ctx.fillStyle='rgba(235,244,250,'+(0.28+depth*.035)+')';
       ctx.fill();
       ctx.fillStyle='rgba(255,255,255,.48)';
-      ctx.fillRect(l.x+4,l.y-d*.55,Math.max(0,l.w-10),.65);
+      ctx.fillRect(x+4,y-d*.55,Math.max(0,w-10),.65);
     }
   }
   function drawFlake(f){
@@ -24673,14 +24682,14 @@ main.app{padding-top:0!important;padding-block-start:0!important}
   }
   function tick(ts){
     raf=0;
-    if(document.hidden){return}
+    if(destroyed || document.hidden) return;
     if(!lastFrame) lastFrame=ts;
-    if(ts-lastFrame<fpsInterval){raf=requestAnimationFrame(tick);return}
+    if(ts-lastFrame<fpsInterval){raf=requestAnimationFrame(tick);return;}
     var delta=Math.min(2,(ts-lastFrame)/40);
     lastFrame=ts;
     ctx.clearRect(0,0,width,height);
-    var now=Date.now();
     scanSurfaces(false);
+    var now=Date.now();
     drawLedges(now);
     if(!reduced){
       for(var i=0;i<flakes.length;i++){
@@ -24698,22 +24707,55 @@ main.app{padding-top:0!important;padding-block-start:0!important}
     raf=requestAnimationFrame(tick);
   }
   function startLoop(){
-    if(!raf && !document.hidden) raf=requestAnimationFrame(tick);
+    if(!destroyed && !raf && !document.hidden) raf=requestAnimationFrame(tick);
   }
   function stopLoop(){
-    if(raf){cancelAnimationFrame(raf);raf=0}
+    if(raf){cancelAnimationFrame(raf);raf=0;}
   }
-  document.addEventListener('visibilitychange',function(){
-    if(document.hidden){stopLoop();ctx.clearRect(0,0,width,height)}
-    else{lastFrame=0;scanSurfaces(true);startLoop()}
-  });
+  function onVisibility(){
+    if(document.hidden){
+      stopLoop();
+      ctx.clearRect(0,0,width,height);
+    }else{
+      lastFrame=0;
+      scanSurfaces(true);
+      startLoop();
+    }
+  }
+  function onScroll(){
+    /* Coordinates are read fresh in tick; no stale screen-space ledges. */
+    scanSurfaces(false);
+  }
+  function onMotionChange(e){reduced=e.matches;}
+
+  document.addEventListener('visibilitychange',onVisibility);
   window.addEventListener('resize',resize,{passive:true});
-  window.addEventListener('scroll',function(){scanSurfaces(true)},{passive:true});
-  if(window.matchMedia){
-    var mq=window.matchMedia('(prefers-reduced-motion: reduce)');
-    if(mq.addEventListener) mq.addEventListener('change',function(e){reduced=e.matches});
+  window.addEventListener('scroll',onScroll,{passive:true,capture:true});
+  var mq=window.matchMedia?window.matchMedia('(prefers-reduced-motion: reduce)'):null;
+  if(mq){
+    if(mq.addEventListener) mq.addEventListener('change',onMotionChange);
+    else if(mq.addListener) mq.addListener(onMotionChange);
   }
   resize();
   startLoop();
+
+  /* Optional teardown hook prevents duplicate listeners if the module is re-run. */
+  window.__resellWinterV1Destroy=function(){
+    if(destroyed) return;
+    destroyed=true;
+    stopLoop();
+    document.removeEventListener('visibilitychange',onVisibility);
+    window.removeEventListener('resize',resize);
+    window.removeEventListener('scroll',onScroll,true);
+    if(mq){
+      if(mq.removeEventListener) mq.removeEventListener('change',onMotionChange);
+      else if(mq.removeListener) mq.removeListener(onMotionChange);
+    }
+    surfaces=[];
+    flakes=[];
+    canvas.remove();
+    window.__resellWinterV1=false;
+    delete window.__resellWinterV1Destroy;
+  };
 })();
 </script>
