@@ -24542,3 +24542,178 @@ main.app{padding-top:0!important;padding-block-start:0!important}
   }
 }
 </style>
+
+
+<!-- RESSELL WINTER UPDATE — lightweight snowfall + visual surface accumulation -->
+<style id="resell-winter-update-v1">
+  #resell-winter-canvas{
+    position:fixed;inset:0;width:100%;height:100%;
+    z-index:25;pointer-events:none;display:block;
+    contain:strict;opacity:.92;
+  }
+  @media(prefers-reduced-motion:reduce){
+    #resell-winter-canvas{opacity:.72}
+  }
+</style>
+<script id="resell-winter-update-v1-js">
+(function(){
+  'use strict';
+  if(window.__resellWinterV1) return;
+  window.__resellWinterV1 = true;
+
+  var canvas=document.createElement('canvas');
+  canvas.id='resell-winter-canvas';
+  canvas.setAttribute('aria-hidden','true');
+  document.body.appendChild(canvas);
+  var ctx=canvas.getContext('2d',{alpha:true,desynchronized:true});
+  if(!ctx) return;
+
+  var flakes=[], ledges=[], width=0, height=0, dpr=1;
+  var lastFrame=0, lastScan=0, lastDepth=0, raf=0;
+  var reduced=!!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var saveData=!!(navigator.connection && navigator.connection.saveData);
+  var lowPower=saveData || (navigator.deviceMemory && navigator.deviceMemory<=2);
+  var maxFlakes=lowPower?12:24;
+  var fpsInterval=lowPower?66:40;
+  var start=Date.now();
+
+  function random(min,max){return min+Math.random()*(max-min)}
+  function resize(){
+    width=Math.max(1,window.innerWidth||document.documentElement.clientWidth||1);
+    height=Math.max(1,window.innerHeight||document.documentElement.clientHeight||1);
+    dpr=Math.min(window.devicePixelRatio||1,1.25);
+    canvas.width=Math.round(width*dpr);
+    canvas.height=Math.round(height*dpr);
+    canvas.style.width=width+'px';
+    canvas.style.height=height+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    seedFlakes();
+    scanSurfaces(true);
+  }
+  function makeFlake(randomY){
+    return {
+      x:random(0,width), y:randomY?random(-height,height):random(-24,-4),
+      r:random(.8,lowPower?1.8:2.25),
+      vy:random(.38,lowPower?1.05:1.35),
+      vx:random(-.22,.22), phase:random(0,Math.PI*2),
+      sway:random(.18,.62), alpha:random(.34,.76),
+      spin:random(-.012,.012)
+    };
+  }
+  function seedFlakes(){
+    flakes=[];
+    for(var i=0;i<maxFlakes;i++) flakes.push(makeFlake(true));
+  }
+  var surfaceSelector=[
+    '.glass','.game-card','.balance','.hero','.roadmap','.farm-panel',
+    '.section','.modal','.sheet','.panel','.card',
+    '[class*="panel"]','[class*="card"]','[class*="tile"]',
+    '.header','nav'
+  ].join(',');
+  function scanSurfaces(force){
+    var now=Date.now();
+    if(!force && now-lastScan<1450) return;
+    lastScan=now;
+    ledges=[];
+    var nodes=document.querySelectorAll(surfaceSelector);
+    var cap=lowPower?24:42;
+    for(var i=0;i<nodes.length && ledges.length<cap;i++){
+      var el=nodes[i];
+      if(el===canvas || el.closest('#resell-winter-canvas')) continue;
+      var r=el.getBoundingClientRect();
+      if(r.width<48 || r.height<26 || r.bottom<0 || r.top>height || r.right<0 || r.left>width) continue;
+      var cs=window.getComputedStyle(el);
+      if(cs.display==='none' || cs.visibility==='hidden' || Number(cs.opacity)===0) continue;
+      if(r.width>width*1.08 || r.height>height*.92) continue;
+      ledges.push({
+        x:Math.max(0,r.left+2), y:Math.max(0,r.top-1),
+        w:Math.min(width-Math.max(0,r.left+2),r.width-4),
+        radius:Math.min(12,parseFloat(cs.borderTopLeftRadius)||5)
+      });
+    }
+  }
+  function drawLedges(now){
+    var depth=Math.min(lowPower?3.2:5.2, .65+(now-start)/26000);
+    if(now-lastDepth<1000 && Math.abs(depth-lastDepth)<.025) depth=lastDepth;
+    lastDepth=depth;
+    for(var i=0;i<ledges.length;i++){
+      var l=ledges[i];
+      if(l.w<12) continue;
+      var d=Math.min(depth,Math.max(1.2,l.w*.025));
+      ctx.beginPath();
+      ctx.moveTo(l.x,l.y+1);
+      ctx.quadraticCurveTo(l.x+2,l.y-d*.35,l.x+6,l.y-d);
+      ctx.lineTo(l.x+l.w-7,l.y-d);
+      ctx.quadraticCurveTo(l.x+l.w-2,l.y-d*.4,l.x+l.w,l.y+1);
+      ctx.lineTo(l.x+l.w,l.y+2);
+      ctx.quadraticCurveTo(l.x+l.w*.72,l.y+d*.7,l.x+l.w*.48,l.y+d*.35);
+      ctx.quadraticCurveTo(l.x+l.w*.2,l.y+d*.8,l.x,l.y+2);
+      ctx.closePath();
+      ctx.fillStyle='rgba(235,244,250,'+(0.28+depth*.035)+')';
+      ctx.fill();
+      ctx.fillStyle='rgba(255,255,255,.48)';
+      ctx.fillRect(l.x+4,l.y-d*.55,Math.max(0,l.w-10),.65);
+    }
+  }
+  function drawFlake(f){
+    ctx.globalAlpha=f.alpha;
+    ctx.fillStyle='#f5fbff';
+    ctx.beginPath();
+    ctx.arc(f.x,f.y,f.r,0,Math.PI*2);
+    ctx.fill();
+    if(f.r>1.45 && !lowPower){
+      ctx.strokeStyle='rgba(255,255,255,.58)';
+      ctx.lineWidth=.55;
+      ctx.beginPath();
+      ctx.moveTo(f.x-f.r*1.7,f.y);ctx.lineTo(f.x+f.r*1.7,f.y);
+      ctx.moveTo(f.x,f.y-f.r*1.7);ctx.lineTo(f.x,f.y+f.r*1.7);
+      ctx.stroke();
+    }
+    ctx.globalAlpha=1;
+  }
+  function tick(ts){
+    raf=0;
+    if(document.hidden){return}
+    if(!lastFrame) lastFrame=ts;
+    if(ts-lastFrame<fpsInterval){raf=requestAnimationFrame(tick);return}
+    var delta=Math.min(2,(ts-lastFrame)/40);
+    lastFrame=ts;
+    ctx.clearRect(0,0,width,height);
+    var now=Date.now();
+    scanSurfaces(false);
+    drawLedges(now);
+    if(!reduced){
+      for(var i=0;i<flakes.length;i++){
+        var f=flakes[i];
+        f.phase+=.012*delta;
+        f.x+=(f.vx+Math.sin(f.phase)*f.sway*.18)*delta;
+        f.y+=f.vy*delta;
+        if(f.y>height+8 || f.x<-12 || f.x>width+12){
+          flakes[i]=makeFlake(false);
+          continue;
+        }
+        drawFlake(f);
+      }
+    }
+    raf=requestAnimationFrame(tick);
+  }
+  function startLoop(){
+    if(!raf && !document.hidden) raf=requestAnimationFrame(tick);
+  }
+  function stopLoop(){
+    if(raf){cancelAnimationFrame(raf);raf=0}
+  }
+  document.addEventListener('visibilitychange',function(){
+    if(document.hidden){stopLoop();ctx.clearRect(0,0,width,height)}
+    else{lastFrame=0;scanSurfaces(true);startLoop()}
+  });
+  window.addEventListener('resize',resize,{passive:true});
+  window.addEventListener('scroll',function(){scanSurfaces(true)},{passive:true});
+  if(window.matchMedia){
+    var mq=window.matchMedia('(prefers-reduced-motion: reduce)');
+    if(mq.addEventListener) mq.addEventListener('change',function(e){reduced=e.matches});
+  }
+  resize();
+  startLoop();
+})();
+</script>
