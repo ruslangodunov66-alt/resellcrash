@@ -24267,9 +24267,14 @@ main.app{
  </main></div>
 <script id="snow-catch-js-v1">
 (()=>{'use strict';const app=document.getElementById('snowMonopolyApp');if(!app||window.__snowCatchInit)return;window.__snowCatchInit=true;const $=id=>document.getElementById(id);let active=false,score=0,lives=3,left=60,timer=0,spawner=0,bombSpawner=0,soundOn=true,ctx=null,items=new Set(),lastSpawn=0,ended=false;const stage=$('snowCatchStage');
-const SNOW_CATCH_API='https://resellgame.bothost.tech';let serverSessionId='';function authHeaders(){const raw=String(window.Telegram?.WebApp?.initData||'');return {'Content-Type':'application/json','Accept':'application/json',...(raw?{'X-Telegram-Init-Data':raw,'Authorization':'tma '+raw}:{})}}function telegramId(){return Number(window.Telegram?.WebApp?.initDataUnsafe?.user?.id||0)}async function snowApi(path,body){const r=await fetch(SNOW_CATCH_API+path,{method:body?'POST':'GET',headers:authHeaders(),...(body?{body:JSON.stringify(body)}:{})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.success)throw new Error(d.error||('HTTP '+r.status));return d;}
-function open(){app.classList.add('open');app.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';loadOrbState();try{window.Telegram?.WebApp?.expand?.()}catch(_){}}
-function close(){stop(false);app.classList.remove('open');app.setAttribute('aria-hidden','true');document.body.style.overflow='';}
+const SNOW_CATCH_API='https://resellgame.bothost.tech';let serverSessionId='',starting=false;
+function getResellSession(){try{return String(sessionStorage.getItem('resell_server_session_v4')||localStorage.getItem('resell_server_session_v4')||'').trim()}catch(_){return ''}}
+function authHeaders(){const raw=String(window.Telegram?.WebApp?.initData||'');const session=getResellSession();const h={'Content-Type':'application/json','Accept':'application/json','Cache-Control':'no-store'};if(raw)h['X-Telegram-Init-Data']=raw;if(session){h['X-Resell-Session']=session;h['Authorization']='Bearer '+session;}else if(raw){h['Authorization']='tma '+raw;}return h}
+function telegramId(){let id=Number(window.Telegram?.WebApp?.initDataUnsafe?.user?.id||0);if(!id){try{const p=new URLSearchParams(String(window.Telegram?.WebApp?.initData||''));id=Number(JSON.parse(p.get('user')||'{}').id||0)}catch(_){}}return id}
+async function waitTelegramIdentity(){for(let i=0;i<20;i++){const id=telegramId();if(id)return id;await new Promise(r=>setTimeout(r,150));}return 0}
+async function snowApi(path,body){const r=await fetch(SNOW_CATCH_API+path,{method:body?'POST':'GET',headers:authHeaders(),cache:'no-store',credentials:'omit',...(body?{body:JSON.stringify(body)}:{})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.success)throw new Error(d.error||('HTTP '+r.status));return d;}
+function open(){app.classList.add('open');app.style.display='block';app.style.zIndex='2147483000';app.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';document.documentElement.style.overflow='hidden';try{window.Telegram?.WebApp?.expand?.()}catch(_){}try{loadOrbState()}catch(e){console.warn('[SNOW CATCH] orb state:',e)}}
+function close(){stop(false);app.classList.remove('open');app.style.display='none';app.setAttribute('aria-hidden','true');document.body.style.overflow='';document.documentElement.style.overflow='';}
 function audio(freq=520,duration=.08,type='sine',volume=.035){if(!soundOn)return;try{ctx=ctx||new(window.AudioContext||window.webkitAudioContext)();if(ctx.state==='suspended')ctx.resume();const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;o.frequency.setValueAtTime(freq,ctx.currentTime);g.gain.setValueAtTime(volume,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+duration);o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+duration)}catch(_){}}
 function update(){ $('snowCatchScore').textContent=score;$('snowCatchTime').textContent=left;$('snowCatchLives').textContent='♥'.repeat(lives)+'♡'.repeat(3-lives);$('snowCatchProgress').style.transform=`scaleX(${left/60})`;}
 function floatText(x,y,text){const el=document.createElement('span');el.className='snowcatch-float';el.textContent=text;el.style.left=x+'px';el.style.top=y+'px';stage.append(el);setTimeout(()=>el.remove(),700)}
@@ -24290,10 +24295,35 @@ if(lives<=0)finish('Жизни закончились');else if(score>=100)finis
    caught guarantees that the two event paths can never award twice. */
 el.addEventListener('pointerdown',collect,{passive:false});el.addEventListener('click',collect);el.addEventListener('animationend',()=>removeItem(el));}
 function clearItems(){for(const el of [...items])removeItem(el)}
-async function start(){if(active)return;try{const tg=telegramId();if(!tg)throw new Error('Не удалось определить Telegram ID. Перезапусти RESSELL из Telegram.');const started=await snowApi('/games/snow-catch/start',{tg_id:tg});serverSessionId=started.session_id;}catch(err){$('snowCatchOverlayTitle').textContent='НЕ УДАЛОСЬ НАЧАТЬ';$('snowCatchOverlayText').textContent=err.message||'Ошибка подключения к серверу';$('snowCatchOverlay').hidden=false;return;}clearItems();active=true;ended=false;score=0;lives=3;left=60;update();$('snowCatchOverlay').hidden=true;stage.classList.add('is-playing');$('snowCatchHint').textContent='ЛОВИ МОНЕТЫ · ИЗБЕГАЙ БОМБ';audio(620,.12,'sine');let last=Date.now();timer=setInterval(()=>{if(!active)return;const now=Date.now();last=now;left=Math.max(0,60-Math.floor((now-startAt)/1000));update();if(left<=0)finish('Время вышло');},150);startAt=Date.now();spawner=setInterval(()=>{if(active&&score<100)spawn('coin')},760);bombSpawner=setInterval(()=>{if(active)spawn('bomb')},2550);}
+async function start(){
+if(active||starting)return;
+starting=true;const startButton=$('snowCatchStart');startButton.disabled=true;startButton.textContent='ЗАПУСКАЕМ…';
+try{
+ const tg=await waitTelegramIdentity();
+ if(!tg)throw new Error('Telegram ещё не передал данные аккаунта. Закрой и снова открой RESSELL из Telegram.');
+ const started=await snowApi('/games/snow-catch/start',{tg_id:tg});
+ if(!started.session_id)throw new Error('Сервер не вернул идентификатор раунда.');
+ serverSessionId=started.session_id;
+ clearInterval(timer);clearInterval(spawner);clearInterval(bombSpawner);clearItems();
+ active=true;ended=false;score=0;lives=3;
+ const duration=Math.max(1,Number(started.duration)||60);
+ startAt=Number(started.started_at||Math.floor(Date.now()/1000))*1000;
+ left=Math.max(0,duration-Math.max(0,Math.floor((Date.now()-startAt)/1000)));update();
+ $('snowCatchOverlay').hidden=true;stage.classList.add('is-playing');stage.style.visibility='visible';
+ $('snowCatchHint').textContent='ЛОВИ МОНЕТЫ · ИЗБЕГАЙ БОМБ';startButton.textContent='ИГРАТЬ ЕЩЁ';audio(620,.12,'sine');
+ if(left<=0){finish('Время раунда вышло');return;}
+ timer=setInterval(()=>{if(!active||ended)return;left=Math.max(0,duration-Math.floor((Date.now()-startAt)/1000));update();if(left<=0)finish('Время вышло');},150);
+ spawner=setInterval(()=>{if(active&&!ended&&score<100)spawn('coin')},760);
+ bombSpawner=setInterval(()=>{if(active&&!ended)spawn('bomb')},2550);
+ spawn('coin');setTimeout(()=>{if(active&&!ended)spawn('coin')},350);
+}catch(err){
+ active=false;ended=false;stop(true);$('snowCatchOverlayTitle').textContent='НЕ УДАЛОСЬ НАЧАТЬ';
+ $('snowCatchOverlayText').textContent=err.message||'Ошибка подключения к серверу';$('snowCatchOverlay').hidden=false;startButton.textContent='ПОПРОБОВАТЬ СНОВА';
+}finally{starting=false;startButton.disabled=false;}
+}
 let startAt=0;
 function stop(clear=true){active=false;clearInterval(timer);clearInterval(spawner);clearInterval(bombSpawner);timer=spawner=bombSpawner=0;stage.classList.remove('is-playing');if(clear)clearItems()}
-async function finish(reason){if(ended)return;ended=true;stop(false);clearItems();$('snowCatchOverlayTitle').textContent=score>=100?'ИДЕАЛЬНО!':lives<=0?'БУМ! ТРИ ЖИЗНИ ПОТРАЧЕНЫ':'РАУНД ОКОНЧЕН';$('snowCatchOverlayText').textContent=`${reason}. Проверяем результат на сервере…`;$('snowCatchStart').textContent='ИГРАТЬ ЕЩЁ';$('snowCatchOverlay').hidden=false;$('snowCatchHint').textContent='РЕЗУЛЬТАТ РАУНДА';audio(score>=50?780:260, .28,score>=50?'triangle':'sawtooth',.045);try{const result=await snowApi('/games/snow-catch/finish',{tg_id:telegramId(),session_id:serverSessionId,score,lives_left:lives});$('snowCatchOverlayText').textContent=`${reason}. Собрано ${score} Snow Coins. На серверный счёт начислено: ${result.reward}. Всего Snow Coins: ${result.snow_coins}.`;}catch(err){$('snowCatchOverlayText').textContent=`${reason}. Локальный результат: ${score}. Не удалось сохранить награду: ${err.message||'ошибка сервера'}.`;}}
+async function finish(reason){if(ended)return;ended=true;stop(false);clearItems();$('snowCatchOverlayTitle').textContent=score>=100?'ИДЕАЛЬНО!':lives<=0?'БУМ! ТРИ ЖИЗНИ ПОТРАЧЕНЫ':'РАУНД ОКОНЧЕН';$('snowCatchOverlayText').textContent=`${reason}. Проверяем результат на сервере…`;$('snowCatchStart').textContent='ИГРАТЬ ЕЩЁ';$('snowCatchOverlay').hidden=false;$('snowCatchHint').textContent='РЕЗУЛЬТАТ РАУНДА';audio(score>=50?780:260, .28,score>=50?'triangle':'sawtooth',.045);try{const tg=await waitTelegramIdentity();if(!tg||!serverSessionId)throw new Error('Не найдена активная сессия раунда');const result=await snowApi('/games/snow-catch/finish',{tg_id:tg,session_id:serverSessionId,score,lives_left:lives});$('snowCatchOverlayText').textContent=`${reason}. Собрано ${score} Snow Coins. На серверный счёт начислено: ${result.reward}. Всего Snow Coins: ${result.snow_coins}.`;}catch(err){$('snowCatchOverlayText').textContent=`${reason}. Локальный результат: ${score}. Не удалось сохранить награду: ${err.message||'ошибка сервера'}.`;}}
 $('snowMonopolyOpen')?.addEventListener('click',open);$('snowmClose')?.addEventListener('click',close);$('snowCatchStart')?.addEventListener('click',start);$('snowCatchExit')?.addEventListener('click',close);$('snowCatchSound')?.addEventListener('click',()=>{soundOn=!soundOn;$('snowCatchSound').textContent='ЗВУК: '+(soundOn?'ВКЛ':'ВЫКЛ');if(soundOn)audio(600,.08)});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&app.classList.contains('open'))close()});
 
 
