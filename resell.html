@@ -24265,10 +24265,25 @@ main.app{
  <div class="snowcatch-controls"><button class="snowcatch-btn secondary" id="snowCatchSound">ЗВУК: ВКЛ</button><button class="snowcatch-btn secondary" id="snowCatchExit">ВЫЙТИ</button></div><div class="snowcatch-note">Максимум за раунд — 100 Snow Coins. Золотые монеты дают больше очков. Три попадания по бомбам завершают игру.</div>
 
  </main></div>
+
+<style id="snow-catch-performance-v2">
+/* Snow Catch performance profile: keep transforms GPU-friendly and avoid expensive filters. */
+#snowMonopolyApp .snowcatch-item{animation-duration:var(--fall,1.8s)!important;filter:none!important;box-shadow:none!important;}
+#snowMonopolyApp .snowcatch-stage:before{animation-duration:3.2s!important;}
+#snowMonopolyApp .snowcatch-stage{contain:layout paint;isolation:isolate;}
+#snowMonopolyApp .snowcatch-item{contain:layout paint;backface-visibility:hidden;-webkit-backface-visibility:hidden;}
+html.resell-low-end #snowMonopolyApp .snowcatch-hero,
+html.resell-low-end #snowMonopolyApp .snowcatch-stat,
+html.resell-low-end #snowMonopolyApp .snowcatch-stage,
+html.resell-low-end #snowMonopolyApp .snowcatch-message-card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important;}
+html.resell-low-end #snowMonopolyApp .snowcatch-stage:before{animation-duration:2.8s!important;opacity:.18!important;}
+html.resell-low-end #snowMonopolyApp .snowcatch-item{filter:none!important;will-change:transform; width:64px;height:64px;}
+@media(prefers-reduced-motion:reduce){#snowMonopolyApp .snowcatch-item{animation-duration:var(--fall,1.8s)!important;}#snowMonopolyApp .snowcatch-stage:before{animation:none!important;}}
+</style>
 <script id="snow-catch-js-v1">
 (()=>{'use strict';const app=document.getElementById('snowMonopolyApp');if(!app||window.__snowCatchInit)return;window.__snowCatchInit=true;const $=id=>document.getElementById(id);let active=false,score=0,lives=3,left=60,timer=0,spawner=0,bombSpawner=0,soundOn=true,ctx=null,items=new Set(),lastSpawn=0,ended=false;const stage=$('snowCatchStage');
 const lowEndDevice=(()=>{try{const c=navigator.hardwareConcurrency||8,m=navigator.deviceMemory||8,save=!!(navigator.connection&&navigator.connection.saveData),reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;return c<=4||m<=4||save||reduced}catch(_){return false}})();
-const maxActiveItems=lowEndDevice?7:11;
+const maxActiveItems=lowEndDevice?5:8;
 if(lowEndDevice)document.documentElement.classList.add('resell-low-end');
 const SNOW_CATCH_API='https://resellgame.bothost.tech';let serverSessionId='',starting=false;
 function getResellSession(){try{return String(sessionStorage.getItem('resell_server_session_v4')||localStorage.getItem('resell_server_session_v4')||'').trim()}catch(_){return ''}}
@@ -24280,9 +24295,9 @@ function open(){app.classList.add('open');app.style.display='block';app.style.zI
 function close(){stop(false);app.classList.remove('open');app.style.display='none';app.setAttribute('aria-hidden','true');document.body.style.overflow='';document.documentElement.style.overflow='';}
 function audio(freq=520,duration=.08,type='sine',volume=.035){if(!soundOn)return;try{ctx=ctx||new(window.AudioContext||window.webkitAudioContext)();if(ctx.state==='suspended')ctx.resume();const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;o.frequency.setValueAtTime(freq,ctx.currentTime);g.gain.setValueAtTime(volume,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+duration);o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+duration)}catch(_){}}
 function update(){ $('snowCatchScore').textContent=score;$('snowCatchTime').textContent=left;$('snowCatchLives').textContent='♥'.repeat(lives)+'♡'.repeat(3-lives);$('snowCatchProgress').style.transform=`scaleX(${left/60})`;}
-function floatText(x,y,text){const el=document.createElement('span');el.className='snowcatch-float';el.textContent=text;el.style.left=x+'px';el.style.top=y+'px';stage.append(el);setTimeout(()=>el.remove(),700)}
+function floatText(x,y,text){const el=document.createElement('span');el.className='snowcatch-float';el.textContent=text;el.style.left=x+'px';el.style.top=y+'px';stage.append(el);setTimeout(()=>el.remove(),460)}
 function removeItem(el){items.delete(el);el.remove()}
-function spawn(kind){if(!active||ended||items.size>=maxActiveItems)return;const el=document.createElement('button');el.type='button';el.className='snowcatch-item '+kind;el.setAttribute('aria-label',kind==='bomb'?'Бомба':'Snow Coin');const gold=kind==='coin'&&Math.random()<.13;const value=gold?3:1;el.textContent=kind==='bomb'?'💣':gold?'🪙':'❄️';if(gold)el.classList.add('gold');const rect=stage.getBoundingClientRect();const x=12+Math.random()*76;el.style.left=x+'%';const duration=(kind==='bomb'?3.0:3.3)+Math.random()*.9;el.style.setProperty('--fall',duration+'s');stage.append(el);items.add(el);let caught=false;const collect=e=>{if(e){e.preventDefault();e.stopPropagation()}
+function spawn(kind){if(!active||ended||items.size>=maxActiveItems)return;const el=document.createElement('button');el.type='button';el.className='snowcatch-item '+kind;el.setAttribute('aria-label',kind==='bomb'?'Бомба':'Snow Coin');const gold=kind==='coin'&&Math.random()<.13;const value=gold?3:1;el.textContent=kind==='bomb'?'💣':gold?'🪙':'❄️';if(gold)el.classList.add('gold');const rect=stage.getBoundingClientRect();const x=12+Math.random()*76;el.style.left=x+'%';const duration=(lowEndDevice?(kind==='bomb'?1.75:1.95):(kind==='bomb'?1.35:1.55))+Math.random()*.28;el.style.setProperty('--fall',duration+'s');stage.append(el);items.add(el);let caught=false;const collect=e=>{if(e){e.preventDefault();e.stopPropagation()}
 /* The visible playfield is the source of truth. On some mobile WebViews the
    local active flag can become stale while the round is still visibly running. */
 if(caught||ended||!app.classList.contains('open')||!stage.classList.contains('is-playing'))return;
@@ -24316,9 +24331,9 @@ try{
  $('snowCatchHint').textContent='ЛОВИ МОНЕТЫ · ИЗБЕГАЙ БОМБ';startButton.textContent='ИГРАТЬ ЕЩЁ';audio(620,.12,'sine');
  if(left<=0){finish('Время раунда вышло');return;}
  timer=setInterval(()=>{if(!active||ended)return;left=Math.max(0,duration-Math.floor((Date.now()-startAt)/1000));update();if(left<=0)finish('Время вышло');},1000);
- spawner=setInterval(()=>{if(active&&!ended&&score<100)spawn('coin')},lowEndDevice?1050:850);
- bombSpawner=setInterval(()=>{if(active&&!ended)spawn('bomb')},lowEndDevice?3400:2850);
- spawn('coin');if(!lowEndDevice)setTimeout(()=>{if(active&&!ended)spawn('coin')},350);
+ spawner=setInterval(()=>{if(active&&!ended&&score<100)spawn('coin')},lowEndDevice?780:560);
+ bombSpawner=setInterval(()=>{if(active&&!ended)spawn('bomb')},lowEndDevice?2550:1950);
+ spawn('coin');setTimeout(()=>{if(active&&!ended)spawn('coin')},220);
 }catch(err){
  active=false;ended=false;stop(true);$('snowCatchOverlayTitle').textContent='НЕ УДАЛОСЬ НАЧАТЬ';
  $('snowCatchOverlayText').textContent=err.message||'Ошибка подключения к серверу';$('snowCatchOverlay').hidden=false;startButton.textContent='ПОПРОБОВАТЬ СНОВА';
