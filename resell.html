@@ -2888,6 +2888,18 @@ html,body{max-width:100%;overflow-x:hidden!important;overscroll-behavior-x:none!
 .vice-city-cover .vc-cover-bottom small{font:850 7px/1 Montserrat,Arial,sans-serif;letter-spacing:1.7px;color:#ff9bc9;}
 @media(prefers-reduced-motion:reduce){.vice-city-cover .vc-cover-art{transition:none!important;}}
 </style>
+
+<style id="resell-miner-remove-new-game-badge">
+/* Убираем только рекламную плашку над карточкой MINER в главном меню. */
+.resell-miner-card::before,
+.resell-miner-card::after{content:none!important;display:none!important}
+.resell-miner-card .game-new-badge,
+.resell-miner-card .new-game-badge,
+.resell-miner-card .game-badge,
+.resell-miner-card .new-badge,
+.resell-miner-card [class*="new-game"],
+.resell-miner-card [class*="new-badge"]{display:none!important;visibility:hidden!important}
+</style>
 </head>
 <body class="resell-booting">
 <div aria-hidden="false" id="bootSplash">
@@ -4371,7 +4383,7 @@ html,body{max-width:100%;overflow-x:hidden!important;overscroll-behavior-x:none!
       if(el){
         const inviterNick=String(registrationReferralPreview?.invited_by?.nickname||'Игрок').replace(/^@+/,).trim();
         const inviterInitial=(Array.from(inviterNick)[0]||'И').toUpperCase();
-        el.innerHTML=registrationReferralPreview ? `<div class="registration-v6-ref-icon">${esc(inviterInitial)}</div><div><small>ТЕБЯ ПРИГЛАСИЛ</small><b>@${esc(inviterNick)}</b><span>Тебе <strong>+${number(registrationReferralPreview.invitee_reward||2000000)} ₽</strong> · пригласившему <strong>+${number(registrationReferralPreview.inviter_reward||5000000)} ₽</strong></span></div>` : '';      }
+        el.innerHTML=registrationReferralPreview ? `<div class="registration-v6-ref-icon">${esc(inviterInitial)}</div><div><small>ТЕБЯ ПРИГЛАСИЛ</small><b>@${esc(inviterNick)}</b><span>Тебе <strong>+${number(registrationReferralPreview.invitee_reward||2000000)} ₽</strong> · пригласившему <strong>${Number(registrationReferralPreview.inviter_reward_percent||15)}% от твоего состояния</strong> (5–250 млн ₽)</span></div>` : '';      }
     }catch(_){ }
   }
 
@@ -5936,7 +5948,7 @@ const DAILY_MONEY_ASSETS={
   function referralShareLink(){
     const url=referralInviteLink();
     const d=referralData||REFERRAL_DEFAULTS;
-    const text=`🚗 RESSELL\n\nЗалетай по моей ссылке и присоединяйся к RESSELL. Ты получишь +${number(d.inviteeBonus)} ₽, а я — +${number(d.directReward)} ₽.\n\n👇 Войти в RESSELL`;
+    const text=`🚗 RESSELL\n\nЗалетай по моей ссылке и присоединяйся к RESSELL. Ты получишь +${number(d.inviteeBonus)} ₽, а я — ${number(d.directRewardPercent||15)}% от твоего состояния (от ${number(d.directRewardMin||5000000)} до ${number(d.directRewardMax||250000000)} ₽).\n\n👇 Войти в RESSELL`;
     return `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
   }
 
@@ -5986,7 +5998,10 @@ const DAILY_MONEY_ASSETS={
     const total = Number(referralPick(base,['total','total_count','invited_count'],invitedUsers.length)) || invitedUsers.length;
     const earned = Number(referralPick(base,['earned'],0)) || 0;
     const pending = Number(referralPick(base,['pending'],0)) || 0;
-    const directReward = Number(referralPick(base,['direct_reward','directReward'],5000000)) || 5000000;
+    const directReward = Number(referralPick(base,['direct_reward_min','direct_reward','directReward'],5000000)) || 5000000;
+    const directRewardPercent = Number(referralPick(base,['direct_reward_percent','directRewardPercent'],15)) || 15;
+    const directRewardMin = Number(referralPick(base,['direct_reward_min'],5000000)) || 5000000;
+    const directRewardMax = Number(referralPick(base,['direct_reward_max'],250000000)) || 250000000;
     const passivePercent = Number(referralPick(base,['passive_percent','passivePercent'],Math.min(10, 1 + active * 0.25))) || Math.min(10, 1 + active * 0.25);
     const passiveDays = Number(referralPick(base,['passive_days','bonus_days'],defaults.passiveDays)) || defaults.passiveDays;
     const boostMultiplier = getReferralBoost(active);
@@ -5998,7 +6013,7 @@ const DAILY_MONEY_ASSETS={
     return {
       ...base,
       invitedBy: base?.invited_by || base?.invitedBy || null,
-      active,total,earned,pending,directReward,passivePercent,passiveDays,boostMultiplier,inviteeBonus,referralTitle,streak,nextTarget,
+      active,total,earned,pending,directReward,directRewardPercent,directRewardMin,directRewardMax,passivePercent,passiveDays,boostMultiplier,inviteeBonus,referralTitle,streak,nextTarget,
       milestones: apiMilestones,
       invited_users: invitedUsers,
       inviteLink: referralInviteLink()
@@ -6137,16 +6152,16 @@ const DAILY_MONEY_ASSETS={
         <div class="referral-hero-grid"><div><div class="referral-kicker-v3">Твой реферальный капитал</div><div class="referral-balance-v3">+${number(d.earned)} <span>₽</span></div><div class="referral-caption-v3">заработано с приглашений</div></div><div class="referral-side-stat"><b>${number(d.total ?? (d.invited_users||[]).length)}</b><span>приглашённых</span></div></div>
         <div class="referral-progress"><div class="referral-progress-head"><span>Следующая награда</span><strong>${number(d.active)} / ${number(progressTarget)}</strong></div><div class="referral-progress-bar"><div class="referral-progress-fill" style="width:${progressPct}%"></div></div></div>
         <div class="referral-metrics">
-          <div class="referral-metric"><div class="referral-metric-label">За регистрацию</div><div class="referral-metric-value success">+${number(d.directReward)} ₽</div></div>
+          <div class="referral-metric"><div class="referral-metric-label">За друга</div><div class="referral-metric-value success">${number(d.directRewardPercent)}%</div></div>
           <div class="referral-metric"><div class="referral-metric-label">Пассив</div><div class="referral-metric-value">+${number(d.passivePercent)}%</div></div>
           <div class="referral-metric"><div class="referral-metric-label">Бонус</div><div class="referral-metric-value">×${getReferralBoost(d.active)}</div></div>
         </div>
-        <div class="referral-reward-banner"><div class="referral-security-strip"><b>✓</b><span>Бонусы начисляются после выполнения условий активации приглашения.</span></div><div class="referral-reward-banner-title">Звание: ${esc(d.referralTitle || 'НОВИЧОК')}</div><div class="referral-reward-banner-sub">Новичок получает +${number(d.inviteeBonus)} ₽, а ты — +${number(d.directReward)} ₽. Пассивная ставка сети: ${number(d.passivePercent)}% от пассивного дохода приглашённых игроков (до 10%).</div></div>
+        <div class="referral-reward-banner"><div class="referral-security-strip"><b>✓</b><span>Бонусы начисляются после выполнения условий активации приглашения.</span></div><div class="referral-reward-banner-title">Звание: ${esc(d.referralTitle || 'НОВИЧОК')}</div><div class="referral-reward-banner-sub">Новичок получает +${number(d.inviteeBonus)} ₽, а ты — ${number(d.directRewardPercent)}% от его состояния (от ${number(d.directRewardMin)} до ${number(d.directRewardMax)} ₽). Пассивная ставка сети: ${number(d.passivePercent)}% от пассивного дохода приглашённых игроков (до 10%).</div></div>
       </div>
       <div class="profile-section-head-v2"><div class="profile-section-title">Твоя ссылка</div><div class="profile-pill-v2">1 УРОВЕНЬ</div></div>
       <div class="referral-link-box referral-link-box-simple"><div class="referral-link-input" id="referralLinkText">${esc(d.inviteLink)}</div></div>
       <div class="referral-action-grid referral-action-grid-simple"><button class="referral-action primary" id="referralShareBtn" type="button">Поделиться ссылкой</button><button class="referral-action" id="referralCopyBtn" type="button">Скопировать</button><button class="referral-action" id="referralClaimBtn" type="button" disabled hidden>+${number(d.directReward)} ₽ · автоматически</button></div>
-      <div class="referral-reward-banner"><div class="referral-reward-banner-title">Почему выгодно приглашать дальше</div><div class="referral-reward-banner-sub">За каждого активированного друга — +${number(d.directReward)} ₽. Дополнительная награда за каждый порог в 5 активных друзей: 5 → 10.000.000 ₽, 10 → 20.000.000 ₽, дальше +10.000.000 ₽ за каждые следующие 5 друзей. Пассивная ставка растёт на 0,25 п.п. за друга и ограничена 10%.</div></div>
+      <div class="referral-reward-banner"><div class="referral-reward-banner-title">Почему выгодно приглашать дальше</div><div class="referral-reward-banner-sub">За каждого активированного друга — ${number(d.directRewardPercent)}% от его состояния (минимум ${number(d.directRewardMin)} ₽, максимум ${number(d.directRewardMax)} ₽). Дополнительная награда за каждый порог в 5 активных друзей: 5 → 10.000.000 ₽, 10 → 20.000.000 ₽, дальше +10.000.000 ₽ за каждые следующие 5 друзей. Пассивная ставка растёт на 0,25 п.п. за друга и ограничена 10%.</div></div>
       <div class="profile-section-head-v2"><div class="profile-section-title">Приглашённые игроки</div><div class="profile-pill-v2">${number((d.invited_users||[]).length)} ИГРОКОВ</div></div>
       <div class="referral-invited-list" id="referralInvitedList">${(d.invited_users||[]).length ? (d.invited_users||[]).map(u=>{const nick=String(u.nickname||'Игрок').replace(/^@+/,''); const active=!!u.reward_paid; const status=active?'АКТИВЕН':'ОЖИДАЕТ'; return `<div class="referral-invited-card"><div class="referral-invited-avatar">${esc(friendInitial(nick))}</div><div class="referral-invited-copy"><b>@${esc(nick)}</b><span>${esc(u.shop_name||'Без магазина')} · <strong class="${active?'referral-invited-status':''}">${status}</strong></span><small>${active?`${number(u.total_sales||0)} продаж · ${number(u.total_earned||0)} ₽ заработано`:'Ссылка открыта · ждём первое действие'}</small></div>${active?`<button type="button" class="referral-invited-add ${u.is_friend?'is-friend':''}" data-ref-friend="${Number(u.tg_id||u.id||0)}" ${u.is_friend?'disabled':''}>${u.is_friend?'В ДРУЗЬЯХ':'В ДРУЗЬЯ'}</button>`:''}</div>`;}).join('') : '<div class="referral-invited-empty">Пока никто не пришёл по твоей ссылке. Как только игрок зарегистрируется и начнёт играть, он появится здесь.</div>'}</div>
       <div class="profile-section-head-v2"><div class="profile-section-title">Лестница наград</div><div class="profile-pill-v2">${number(d.active)} АКТИВНЫХ</div></div>
@@ -10050,11 +10065,11 @@ async function initFarm(){
     const contestControl=contestActive?`<button class="admin-btn danger" id="adminNovemberContestCancel" data-contest-id="${Number(contest.id)}">ОСТАНОВИТЬ РОЗЫГРЫШ</button>`:contest?.status==='settling'?'<button class="admin-btn" disabled>ПОДВЕДЕНИЕ ИТОГОВ</button>':contestFinished?'<button class="admin-btn" disabled>РОЗЫГРЫШ ЗАВЕРШЁН</button>':`<button class="admin-btn primary" id="adminNovemberContestStart">ЗАПУСТИТЬ НОЯБРЬСКИЙ РОЗЫГРЫШ</button>`;
     return `<div class="admin-profile"><button class="admin-btn" id="adminBack">← НАЗАД</button>
       <div class="admin-section-title">⚡ LIVE EVENTS</div>
-      <div class="admin-note">Обычные ивенты запускаются на 3 часа. Ноябрьский розыгрыш — отдельный конкурс в лидерборде с фиксированным окончанием и автоматической выдачей призов.</div>
+      <div class="admin-note">Обычные ивенты запускаются на 3 часа. За выполнение обычного ивента каждый игрок получает 15% от собственного состояния (с учётом активов и долгов), округлённые до 500 000 ₽; минимум 5 000 000 ₽, максимум 250 000 000 ₽. Ноябрьский розыгрыш — отдельный конкурс в лидерборде с фиксированным окончанием и автоматической выдачей призов.</div>
       <button class="admin-btn primary" data-open-weekly-competitions style="width:100%;margin:10px 0 12px">🏆 УПРАВЛЕНИЕ ЕЖЕНЕДЕЛЬНЫМИ СОРЕВНОВАНИЯМИ</button>
       <div class="admin-november-contest"><img src="${NOVEMBER_CONTEST_POSTER}" alt="Постер ноябрьского конкурса лидерборда"><h3>🏆 НОЯБРЬСКИЙ РОЗЫГРЫШ</h3><p>Конкурс по рейтингу «Капитал». 1 место — уникальное такси 1930-х, 2 место — 500 000 000 ₽, 3 место — 250 000 000 ₽. Итог фиксируется 11 ноября в 00:00 по Москве, после чего сервер автоматически выдаёт награды.</p><div class="admin-november-status">СТАТУС: ${contestStatus}</div>${contestControl}</div>
       ${active?`<div class="admin-event-active"><div><b>${esc(active.title)}</b><span>до ${formatTime(active.ends_at)}</span></div><button class="admin-btn" id="adminEventCancel" data-event-id="${Number(active.id)}">ОТМЕНИТЬ</button></div>`:''}
-      <div class="admin-event-grid">${templates.map(t=>`<div class="admin-event-template"><div class="admin-event-template-head"><span>${esc(t.icon)} ${esc(t.title)}</span><b>${number(t.reward)} ₽</b></div><div class="admin-event-template-sub">${esc(t.subtitle)}</div><div class="admin-event-template-foot"><span>3 ЧАСА</span><button class="admin-btn ${active?'':'primary'}" data-event-start="${esc(t.id)}" ${active?'disabled':''}>${active?'УЖЕ ИДЁТ':'ЗАПУСТИТЬ'}</button></div></div>`).join('')}</div>
+      <div class="admin-event-grid">${templates.map(t=>`<div class="admin-event-template"><div class="admin-event-template-head"><span>${esc(t.icon)} ${esc(t.title)}</span><b>${esc(t.reward_label||'15% от состояния игрока')}</b></div><div class="admin-event-template-sub">${esc(t.subtitle)}</div><div class="admin-event-template-foot"><span>3 ЧАСА</span><button class="admin-btn ${active?'':'primary'}" data-event-start="${esc(t.id)}" ${active?'disabled':''}>${active?'УЖЕ ИДЁТ':'ЗАПУСТИТЬ'}</button></div></div>`).join('')}</div>
     </div>`;
   }
   async function openAdminEvents(){
@@ -10105,7 +10120,7 @@ async function initFarm(){
       return `<tr>
         <td data-label="Пригласивший">${participant(r.inviter_nickname,r.inviter_tg_id,r.inviter_shop_name,Number(r.inviter_is_banned||0)===1)}</td>
         <td data-label="Пришедший">${participant(r.invitee_nickname,r.invitee_tg_id,r.invitee_shop_name,Number(r.invitee_is_banned||0)===1)}</td>
-        <td data-label="Бонус пригласившему"><div class="admin-ref-payout">${status(invPaid,active)}<small>${invPaid?`${number(r.inviter_bonus_amount||0)} ₽ · ВЫДАНО`:'5.000.000 ₽'}</small><button class="admin-btn admin-ref-grant" data-admin-ref-grant="inviter" data-ref-invitee="${invitee}" ${(!active||invPaid)?'disabled':''}>${invPaid?'ВЫДАНО':'ВЫДАТЬ'}</button></div></td>
+        <td data-label="Бонус пригласившему"><div class="admin-ref-payout">${status(invPaid,active)}<small>${invPaid?`${number(r.inviter_bonus_amount||0)} ₽ · ВЫДАНО`:'15% от состояния · 5–250 млн ₽'}</small><button class="admin-btn admin-ref-grant" data-admin-ref-grant="inviter" data-ref-invitee="${invitee}" ${(!active||invPaid)?'disabled':''}>${invPaid?'ВЫДАНО':'ВЫДАТЬ'}</button></div></td>
         <td data-label="Бонус пришедшему"><div class="admin-ref-payout">${status(newPaid,active)}<small>${newPaid?`${number(r.invitee_bonus_amount||0)} ₽ · ВЫДАНО`:'2.000.000 ₽'}</small><button class="admin-btn admin-ref-grant" data-admin-ref-grant="invitee" data-ref-invitee="${invitee}" ${(!active||newPaid)?'disabled':''}>${newPaid?'ВЫДАНО':'ВЫДАТЬ'}</button></div></td>
         <td data-label="Связь"><span class="admin-ref-link-state ${active?'active':'pending'}">${active?'АКТИВНА':'ОЖИДАЕТ АКТИВАЦИИ'}</span><small class="admin-ref-date">${formatTime(r.created_at)}</small></td>
       </tr>`;
@@ -10128,7 +10143,7 @@ async function initFarm(){
         <input id="adminAddReferralTarget" type="hidden" value="">
         <button class="admin-btn primary" id="adminAddReferralBtn" disabled>+1 РЕФЕРАЛ · ВЫБЕРИ ИГРОКА</button>
       </div>
-      <div class="admin-note">Каждый бонус выдаётся отдельно — 5.000.000 ₽ пригласившему и 2.000.000 ₽ новому игроку. Ниже можно выбрать игрока и добавить ему +1 административного реферала: он учитывается в реферальном множителе, отображается как «Игрок» и не создаёт фиктивный Telegram-аккаунт или денежную выплату. Для ожидающих активации обычных связей выплату выдать нельзя.</div>
+      <div class="admin-note">Каждый бонус выдаётся отдельно: пригласившему — 15% от состояния приглашённого (минимум 5 млн ₽, максимум 250 млн ₽), новому игроку — 2 млн ₽. Ниже можно выбрать игрока и добавить ему +1 административного реферала: он учитывается в реферальном множителе, отображается как «Игрок» и не создаёт фиктивный Telegram-аккаунт или денежную выплату. Для ожидающих активации обычных связей выплату выдать нельзя.</div>
       <div class="admin-ref-table-wrap"><table class="admin-ref-table"><thead><tr><th>ПРИГЛАСИВШИЙ</th><th>НОВЫЙ ИГРОК</th><th>БОНУС ПРИГЛАСИВШЕМУ</th><th>БОНУС НОВИЧКУ</th><th>СВЯЗЬ / ДАТА</th></tr></thead><tbody>${tableRows||'<tr><td colspan="5"><div class="profile-empty">Реферальных связей не найдено.</div></td></tr>'}</tbody></table></div>
       <div class="admin-ref-pagination"><button class="admin-btn" data-admin-ref-page="prev" ${offset<=0?'disabled':''}>← НАЗАД</button><span>СТРАНИЦА ${page} / ${pages} · ${number(total)} ЗАПИСЕЙ</span><button class="admin-btn" data-admin-ref-page="next" ${offset+rows.length>=total?'disabled':''}>ДАЛЕЕ →</button></div>
     </div>`;
@@ -10193,12 +10208,12 @@ async function initFarm(){
     const invitee=Number(button?.dataset.refInvitee||0), recipient=String(button?.dataset.adminRefGrant||'');
     if(!invitee||!['inviter','invitee'].includes(recipient)) return;
     const recipientLabel=recipient==='inviter'?'пригласившему':'новому игроку';
-    const manualReward=recipient==='inviter'?5000000:2000000;
-    if(!confirm(`Выдать ${recipientLabel} бонус ${number(manualReward)} ₽?\n\nНачисление будет зафиксировано в базе и повторная выдача заблокируется.`)) return;
+    const manualReward=recipient==='inviter'?'15% от состояния приглашённого (5–250 млн ₽)':'2.000.000 ₽';
+    if(!confirm(`Выдать ${recipientLabel} бонус: ${manualReward}?\n\nНачисление будет зафиксировано в базе и повторная выдача заблокируется.`)) return;
     const oldText=button.textContent; button.disabled=true; button.textContent='ВЫДАЧА…';
     try{
       const d=await adminFetch(`/admin/referrals/${ADMIN_OWNER_ID}/${invitee}/grant`,{method:'POST',body:JSON.stringify({recipient})});
-      showToast(d.already_paid?'Этот бонус уже был выдан':`Начислено ${number(d.reward||manualReward)} ₽ · TG ${d.recipient_tg_id}`);
+      showToast(d.already_paid?'Этот бонус уже был выдан':`Начислено ${number(d.reward||0)} ₽ · TG ${d.recipient_tg_id}`);
       await openAdminReferrals(adminReferralOffset,adminReferralQuery);
     }catch(err){showToast(err.message||'Не удалось выдать бонус');button.disabled=false;button.textContent=oldText;}
   }
@@ -23087,7 +23102,7 @@ body.resell-avito-single-screen #modalBody .avx-review-sheet {
   12:[1,1.48,2.22,3.35,5.08,7.72,11.75,17.9,27.3,41.7,63.7,97.4,149,228,349,534,817,1250,1912,2925,4475,6845,10470,16020,24500]
  };
  let mines=5, field=new Set(), opened=new Set(), active=false, settling=false, safeOpened=0, routeScore=0, multiplier=1, currentBet=1000;
- let totalScore=0, rounds=0, bestRoute=0, mainBalance=0, balanceLoaded=false, roundRequestId='';
+ let totalScore=0, rounds=0, bestRoute=0, mainBalance=0, balanceLoaded=false, roundRequestId='', pendingLoss=false;
  let playerKey='guest';
  const core=()=>window.__resellCoreV26||{};
  const uid=()=>String(core().getUserId?.()||window.userId||window.telegramUserId||window.Telegram?.WebApp?.initDataUnsafe?.user?.id||'').trim();
@@ -23128,7 +23143,7 @@ body.resell-avito-single-screen #modalBody .avx-review-sheet {
      const actualPayout=Math.max(0,Math.min(Number(payout)||0,500000));totalScore+=actualPayout;bestRoute=Math.max(bestRoute,actualPayout);rounds++;save();
      setStatus('✓ Выплата подтверждена · '+money(actualPayout));
     }else{rounds++;save();setStatus('Раунд уже рассчитан сервером');}
-    updateStats();return true;
+    pendingLoss=false;updateStats();return true;
    }
    if(!r.ok)throw new Error(d.error||d.detail||('HTTP '+r.status));
    if(d.new_balance!==undefined&&Number.isFinite(Number(d.new_balance))){mainBalance=Math.max(0,Math.floor(Number(d.new_balance)));balanceLoaded=true;updateBalanceUI()}else{await loadMainBalance()}
@@ -23136,8 +23151,13 @@ body.resell-avito-single-screen #modalBody .avx-review-sheet {
     const actualPayout=Math.max(0,Math.min(Number(payout)||0,500000));totalScore+=actualPayout;bestRoute=Math.max(bestRoute,actualPayout);rounds++;save();
     setStatus('✓ Выплата · '+money(actualPayout));const shell=overlay.querySelector('.resell-miner-shell');shell?.classList.remove('payout');void shell?.offsetWidth;shell?.classList.add('payout');
    }else{rounds++;save();setStatus('💣 Мина · −'+money(bet));}
-   updateStats();return true;
-  }catch(e){console.error('[MINER] settlement failed:',e);setStatus('Ошибка расчёта · '+String(e.message||e));await loadMainBalance();return false}
+   pendingLoss=false;updateStats();return true;
+  }catch(e){
+   console.error('[MINER] settlement failed:',e);
+   setStatus('Раунд не подтверждён сервером · '+String(e.message||e)+' · повтори расчёт');
+   await loadMainBalance();
+   return false;
+  }
   finally{settling=false;start.disabled=false;betInput.disabled=false;start.textContent=active?'ИДЁТ…':'СНОВА';}
  }
  function updateMultiplier(){multiplier=multiplierMap[mines][safeOpened]||1;routeScore=Math.min(500000,Math.floor(currentBet*multiplier));updateStats()}
@@ -23145,7 +23165,10 @@ body.resell-avito-single-screen #modalBody .avx-review-sheet {
  function render(){grid.innerHTML='';for(let i=0;i<25;i++){const b=document.createElement('button');b.type='button';b.className='resell-miner-cell';b.style.setProperty('--cell-index',String(i));b.dataset.cell=String(i);b.setAttribute('aria-label','Клетка '+(i+1));if(opened.has(i)){b.disabled=true;if(field.has(i)){b.classList.add('mine');b.textContent='💣'}else{b.classList.add('safe');b.textContent='💎'}}b.addEventListener('click',()=>pick(i));grid.appendChild(b)}}
  function revealMines(){[...grid.children].forEach((b,i)=>{if(field.has(i)&&!opened.has(i)){b.textContent='💣';b.classList.add('mine');b.disabled=true}else{b.disabled=true}})}
  async function pick(i){if(!active||settling||opened.has(i))return;opened.add(i);if(field.has(i)){
-   active=false;routeScore=0;render();revealMines();updateStats();secure.disabled=true;start.disabled=true;start.textContent='ОБРАБОТКА…';setStatus('БУМ · расчёт ставки…');const shell=overlay.querySelector('.resell-miner-shell');shell?.classList.remove('impact');void shell?.offsetWidth;shell?.classList.add('impact');haptic('heavy');await settle('lose',currentBet,0);return;
+   active=false;routeScore=0;render();revealMines();updateStats();secure.disabled=true;start.disabled=true;start.textContent='ОБРАБОТКА…';setStatus('БУМ · расчёт ставки…');const shell=overlay.querySelector('.resell-miner-shell');shell?.classList.remove('impact');void shell?.offsetWidth;shell?.classList.add('impact');haptic('heavy');
+   const ok=await settle('lose',currentBet,0);
+   if(!ok){pendingLoss=true;start.disabled=false;start.textContent='ПОВТОРИТЬ РАСЧЁТ';}
+   return;
   }
   safeOpened++;updateMultiplier();render();haptic('light');secure.disabled=!(active&&safeOpened>0)||settling;secure.textContent='ЗАБРАТЬ · '+money(routeScore);
   if(safeOpened===25-mines){active=false;revealMines();start.disabled=true;start.textContent='ОБРАБОТКА…';secure.disabled=true;setStatus('Шахта пройдена · расчёт…');const shell=overlay.querySelector('.resell-miner-shell');shell?.classList.remove('payout');void shell?.offsetWidth;shell?.classList.add('payout');haptic('success');await settle('win',currentBet,routeScore);return}
@@ -23171,11 +23194,18 @@ body.resell-avito-single-screen #modalBody .avx-review-sheet {
   }
  }
  function open(){overlay.classList.add('open');overlay.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';loadMainBalance().catch(()=>{});haptic('light')}
- function close(){if(active){setStatus('Раунд идёт · продолжай или забери выплату');return}overlay.classList.remove('open');overlay.setAttribute('aria-hidden','true');document.body.style.overflow=''}
+ function close(){if(active||pendingLoss){setStatus('Сначала подтверди расчёт текущего раунда');return}overlay.classList.remove('open');overlay.setAttribute('aria-hidden','true');document.body.style.overflow=''}
  document.querySelectorAll('.game-card[data-game="miner"]').forEach(card=>card.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();open()}));
  $('resellMinerClose').addEventListener('click',close);overlay.addEventListener('click',e=>{if(e.target===overlay)close()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&overlay.classList.contains('open'))close()});
  modes.querySelectorAll('[data-mines]').forEach(btn=>btn.addEventListener('click',()=>{if(active||settling)return;mines=Number(btn.dataset.mines)||5;modes.querySelectorAll('[data-mines]').forEach(x=>x.classList.toggle('active',x===btn));generate();setStatus(mines+' мин · выбери клетки');haptic('light')}));
- start.addEventListener('click',()=>{begin().catch(e=>{console.error(e);setStatus('Не удалось начать игру. Попробуй обновить баланс.')})});secure.addEventListener('click',()=>{bank().catch(e=>console.error(e))});
+ start.addEventListener('click',()=>{
+  if(pendingLoss){
+   start.disabled=true;start.textContent='ОБРАБОТКА…';
+   settle('lose',currentBet,0).then(ok=>{if(!ok){start.disabled=false;start.textContent='ПОВТОРИТЬ РАСЧЁТ';}}).catch(e=>{console.error(e);start.disabled=false;start.textContent='ПОВТОРИТЬ РАСЧЁТ';});
+   return;
+  }
+  begin().catch(e=>{console.error(e);setStatus('Не удалось начать игру. Попробуй обновить баланс.')});
+ });secure.addEventListener('click',()=>{bank().catch(e=>console.error(e))});
  $('resellMinerRefreshBalance').addEventListener('click',()=>loadMainBalance());
  $('resellMinerMaxBet').addEventListener('click',()=>{betInput.value=String(Math.min(100000,Math.floor((balanceLoaded?mainBalance:100000)/100)*100));haptic('light')});
  betInput.addEventListener('change',()=>{let n=Math.floor(Number(betInput.value)||100);n=Math.max(100,Math.min(100000,Math.floor(n/100)*100));betInput.value=String(n);currentBet=n;updateStats()});
