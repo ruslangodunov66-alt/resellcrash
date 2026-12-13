@@ -5632,7 +5632,7 @@ const DAILY_MONEY_ASSETS={
   // Referral Engine
   // =========================
   const REFERRAL_DEFAULTS = {
-    passiveDays: 0, boostMultiplier: 1, inviteeBonus: 2000000, referralTitle: 'НОВИЧОК',
+    directReward: 5000000, passivePercent: 1, passiveDays: 0, boostMultiplier: 1, inviteeBonus: 2000000, referralTitle: 'НОВИЧОК',
     milestones: Array.from({length:20},(_,i)=>{
       const target=(i+1)*5, n=i+1, reward=10000000*n;
       const titles={5:'ПЕРВЫЙ КРУГ',10:'ВЕРБОВЩИК',15:'КАПИТАН СЕТИ',20:'АРХИТЕКТОР',25:'МАГНАТ',30:'ИМПЕРАТОР',35:'ТИТАН',40:'ЛЕГЕНДА',50:'ИМПЕРАТОР RESSELL',75:'АРХИТЕКТОР ЭКОНОМИКИ',100:'ВЛАДЫКА СЕТИ'};
@@ -5928,7 +5928,7 @@ const DAILY_MONEY_ASSETS={
   function referralShareLink(){
     const url=referralInviteLink();
     const d=referralData||REFERRAL_DEFAULTS;
-    const text=`🚗 RESSELL\n\nЗалетай по моей ссылке и присоединяйся к RESSELL. Ты получишь +${number(d.inviteeBonus)} ₽ после активации, а мне будет начислена награда после выполнения условий.\n\n👇 Войти в RESSELL`;
+    const text=`🚗 RESSELL\n\nЗалетай по моей ссылке и присоединяйся к RESSELL. Ты получишь +${number(d.inviteeBonus)} ₽, а я — +${number(d.directReward)} ₽.\n\n👇 Войти в RESSELL`;
     return `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
   }
 
@@ -5978,11 +5978,8 @@ const DAILY_MONEY_ASSETS={
     const total = Number(referralPick(base,['total','total_count','invited_count'],invitedUsers.length)) || invitedUsers.length;
     const earned = Number(referralPick(base,['earned'],0)) || 0;
     const pending = Number(referralPick(base,['pending'],0)) || 0;
-    const hasPerFriendAmounts = invitedUsers.some(user=>user && user.reward_amount !== undefined && user.reward_amount !== null);
-    const directEarnedFallback = hasPerFriendAmounts
-      ? invitedUsers.reduce((sum, user)=>sum+Math.max(0,Number(user?.reward_amount)||0),0)
-      : Math.max(0, earned - REFERRAL_DEFAULTS.milestones.filter(m=>active>=Number(m.target)).reduce((sum,m)=>sum+Number(m.target/5)*10000000,0));
-    const directEarned = Math.max(0, Number(referralPick(base,['direct_earned','directEarned'],directEarnedFallback)) || 0);
+    const directReward = Number(referralPick(base,['direct_reward','directReward'],5000000)) || 5000000;
+    const passivePercent = Number(referralPick(base,['passive_percent','passivePercent'],Math.min(10, 1 + active * 0.25))) || Math.min(10, 1 + active * 0.25);
     const passiveDays = Number(referralPick(base,['passive_days','bonus_days'],defaults.passiveDays)) || defaults.passiveDays;
     const boostMultiplier = getReferralBoost(active);
     const inviteeBonus = Number(referralPick(base,['invitee_bonus','inviteeBonus'],2000000)) || 2000000;
@@ -5993,7 +5990,7 @@ const DAILY_MONEY_ASSETS={
     return {
       ...base,
       invitedBy: base?.invited_by || base?.invitedBy || null,
-      active,total,earned,directEarned,pending,passiveDays,boostMultiplier,inviteeBonus,referralTitle,streak,nextTarget,
+      active,total,earned,pending,directReward,passivePercent,passiveDays,boostMultiplier,inviteeBonus,referralTitle,streak,nextTarget,
       milestones: apiMilestones,
       invited_users: invitedUsers,
       inviteLink: referralInviteLink()
@@ -6147,19 +6144,19 @@ const DAILY_MONEY_ASSETS={
         <div class="referral-hero-grid"><div><div class="referral-kicker-v3">Твой реферальный капитал</div><div class="referral-balance-v3">+${number(d.earned)} <span>₽</span></div><div class="referral-caption-v3">заработано с приглашений</div></div><div class="referral-side-stat"><b>${number(d.total ?? (d.invited_users||[]).length)}</b><span>приглашённых</span></div></div>
         <div class="referral-progress"><div class="referral-progress-head"><span>Следующая награда</span><strong>${number(d.active)} / ${number(progressTarget)}</strong></div><div class="referral-progress-bar"><div class="referral-progress-fill" style="width:${progressPct}%"></div></div></div>
         <div class="referral-metrics">
-          <div class="referral-metric"><div class="referral-metric-label">Выплачено за друзей</div><div class="referral-metric-value success">+${number(d.directEarned)} ₽</div></div>
+          <div class="referral-metric"><div class="referral-metric-label">За нового игрока</div><div class="referral-metric-value success">+${number(d.directReward)} ₽</div></div>
           <div class="referral-metric"><div class="referral-metric-label">Пассив в час</div><div class="referral-metric-value">+${number(d.passiveHourlyIncome||0)} ₽</div></div>
           <div class="referral-metric"><div class="referral-metric-label">Пассив в день</div><div class="referral-metric-value">+${number(d.passiveDailyIncome||0)} ₽</div></div>
           <div class="referral-metric"><div class="referral-metric-label">Буст наград</div><div class="referral-metric-value">×${getReferralBoost(d.active)}</div></div>
         </div>
-        <div class="referral-reward-banner"><div class="referral-security-strip"><b>✓</b><span>Бонусы начисляются после выполнения условий активации приглашения.</span></div><div class="referral-reward-banner-title">Звание: ${esc(d.referralTitle || 'НОВИЧОК')}</div><div class="referral-reward-banner-sub">Новичок получает +${number(d.inviteeBonus)} ₽. Точная сумма твоей выплаты показана рядом с каждым активированным другом.</div></div>
+        <div class="referral-reward-banner"><div class="referral-security-strip"><b>✓</b><span>Бонусы начисляются после выполнения условий активации приглашения.</span></div><div class="referral-reward-banner-title">Звание: ${esc(d.referralTitle || 'НОВИЧОК')}</div><div class="referral-reward-banner-sub">Новичок получает +${number(d.inviteeBonus)} ₽, а ты — +${number(d.directReward)} ₽.</div></div>
       </div>
       <div class="profile-section-head-v2"><div class="profile-section-title">Твоя ссылка</div><div class="profile-pill-v2">1 УРОВЕНЬ</div></div>
       <div class="referral-link-box referral-link-box-simple"><div class="referral-link-input" id="referralLinkText">${esc(d.inviteLink)}</div></div>
-      <div class="referral-action-grid referral-action-grid-simple"><button class="referral-action primary" id="referralShareBtn" type="button">Поделиться ссылкой</button><button class="referral-action" id="referralCopyBtn" type="button">Скопировать</button><button class="referral-action" id="referralClaimBtn" type="button" disabled hidden>НАГРАДА НАЧИСЛЯЕТСЯ АВТОМАТИЧЕСКИ</button></div>
-      <div class="referral-reward-banner"><div class="referral-reward-banner-title">Почему выгодно приглашать дальше</div><div class="referral-reward-banner-sub">За активированных друзей уже выплачено +${number(d.directEarned)} ₽. Твой друг получает +${number(d.inviteeBonus)} ₽. Дополнительные награды: 5 активных друзей — +10.000.000 ₽, 10 — +20.000.000 ₽, дальше ещё +10.000.000 ₽ за каждые следующие 5 друзей. Сейчас реферальный пассив приносит +${number(d.passiveHourlyIncome||0)} ₽ в час и +${number(d.passiveDailyIncome||0)} ₽ в день.</div></div>
+      <div class="referral-action-grid referral-action-grid-simple"><button class="referral-action primary" id="referralShareBtn" type="button">Поделиться ссылкой</button><button class="referral-action" id="referralCopyBtn" type="button">Скопировать</button><button class="referral-action" id="referralClaimBtn" type="button" disabled hidden>+${number(d.directReward)} ₽ · автоматически</button></div>
+      <div class="referral-reward-banner"><div class="referral-reward-banner-title">Почему выгодно приглашать дальше</div><div class="referral-reward-banner-sub">Сейчас за каждого нового активированного игрока — +${number(d.directReward)} ₽. Твой друг получает +${number(d.inviteeBonus)} ₽. Дополнительные награды: 5 активных друзей — +10.000.000 ₽, 10 — +20.000.000 ₽, дальше ещё +10.000.000 ₽ за каждые следующие 5 друзей. Сейчас реферальный пассив приносит +${number(d.passiveHourlyIncome||0)} ₽ в час и +${number(d.passiveDailyIncome||0)} ₽ в день.</div></div>
       <div class="profile-section-head-v2"><div class="profile-section-title">Приглашённые игроки</div><div class="profile-pill-v2">${number((d.invited_users||[]).length)} ИГРОКОВ</div></div>
-      <div class="referral-invited-list" id="referralInvitedList">${(d.invited_users||[]).length ? (d.invited_users||[]).map(u=>{const nick=String(u.nickname||'Игрок').replace(/^@+/,''); const active=!!u.reward_paid; const status=active?'АКТИВЕН':'ОЖИДАЕТ'; return `<div class="referral-invited-card"><div class="referral-invited-avatar">${esc(friendInitial(nick))}</div><div class="referral-invited-copy"><b>@${esc(nick)}</b><span>${esc(u.shop_name||'Без магазина')} · <strong class="${active?'referral-invited-status':''}">${status}</strong></span><small>${active?`${number(u.total_sales||0)} продаж · ${number(u.total_earned||0)} ₽ заработано${Number(u.reward_amount||0)>0?` · выплата +${number(u.reward_amount)} ₽`:''}`:'Ссылка открыта · ждём первое действие'}</small></div>${active?`<button type="button" class="referral-invited-add ${u.is_friend?'is-friend':''}" data-ref-friend="${Number(u.tg_id||u.id||0)}" ${u.is_friend?'disabled':''}>${u.is_friend?'В ДРУЗЬЯХ':'В ДРУЗЬЯ'}</button>`:''}</div>`;}).join('') : '<div class="referral-invited-empty">Пока никто не пришёл по твоей ссылке. Как только игрок зарегистрируется и начнёт играть, он появится здесь.</div>'}</div>
+      <div class="referral-invited-list" id="referralInvitedList">${(d.invited_users||[]).length ? (d.invited_users||[]).map(u=>{const nick=String(u.nickname||'Игрок').replace(/^@+/,''); const active=!!u.reward_paid; const status=active?'АКТИВЕН':'ОЖИДАЕТ'; return `<div class="referral-invited-card"><div class="referral-invited-avatar">${esc(friendInitial(nick))}</div><div class="referral-invited-copy"><b>@${esc(nick)}</b><span>${esc(u.shop_name||'Без магазина')} · <strong class="${active?'referral-invited-status':''}">${status}</strong></span><small>${active?`${number(u.total_sales||0)} продаж · ${number(u.total_earned||0)} ₽ заработано · тебе +${number(u.reward_amount||0)} ₽`:'Ссылка открыта · ждём первое действие'}</small></div>${active?`<button type="button" class="referral-invited-add ${u.is_friend?'is-friend':''}" data-ref-friend="${Number(u.tg_id||u.id||0)}" ${u.is_friend?'disabled':''}>${u.is_friend?'В ДРУЗЬЯХ':'В ДРУЗЬЯ'}</button>`:''}</div>`;}).join('') : '<div class="referral-invited-empty">Пока никто не пришёл по твоей ссылке. Как только игрок зарегистрируется и начнёт играть, он появится здесь.</div>'}</div>
       <div class="profile-section-head-v2"><div class="profile-section-title">Лестница наград</div><div class="profile-pill-v2">${number(d.active)} АКТИВНЫХ</div></div>
       <div class="referral-milestones">${milestoneHtml}</div>
       <div class="referral-footer-note">Количество растёт за приглашённых игроков.  Система одноуровневая: без выплат за «цепочки второго круга».</div>
@@ -24373,14 +24370,20 @@ const orbColors={ordinary:'#aeb5bf',rare:'#8b5cff',legendary:'#ff4545'};
 const orbPrizeIds={ordinary:'snowOrbPrizesOrdinary',rare:'snowOrbPrizesRare',legendary:'snowOrbPrizesLegendary'};
 const snowResortArt=document.getElementById('snowOrbJackpotImage')?.src||'';
 let orbBusy=false,orbState=null;
+function roundedOrbAmount(amount){
+ const n=Math.max(0,Number(amount)||0),step=n>=1000000?10000:1000;
+ return Math.round(n/step)*step;
+}
 function renderOrbPrizes(d){
-
+ const property=Math.max(0,Number(d.property_value)||0);
+ $('snowOrbWealth').textContent=moneyFmt(property);
  Object.keys(orbPrizeIds).forEach(id=>{
   const target=$(orbPrizeIds[id]);if(!target)return;
   const rows=Array.isArray(d.odds?.[id])?d.odds[id]:[];
   const cashRows=rows.map(row=>{
-   const amount=Math.max(0,Number(row.amount)||0),chance=Math.max(0,Number(row.chance)||0);
-   return `<div class="snow-orb-prize"><span>${chance}% шанс</span><b>${moneyFmt(amount)}</b></div>`;
+   const pct=Math.max(0,Number(row.pct)||0),chance=Math.max(0,Number(row.chance)||0);
+   const amount=roundedOrbAmount(property*pct/100);
+   return `<div class="snow-orb-prize ${pct>=2?'jackpot':''}"><span>${chance}% шанс</span><b>${moneyFmt(amount)}</b></div>`;
   }).join('');
   const jackpotChance=Number(d.main_prize_chance?.[id]||0);
   const jackpot=`<div class="snow-orb-prize main-jackpot"><span>❄️ ГЛАВНЫЙ ПРИЗ · ${jackpotChance.toLocaleString('ru-RU',{maximumFractionDigits:2})}%</span><img class="snow-orb-jackpot-thumb" src="${orbEsc(snowResortArt)}" alt="Снежный курорт"><b>СНЕЖНЫЙ КУРОРТ · +1 500 000 000 ₽/ДЕНЬ</b></div>`;
@@ -24402,7 +24405,7 @@ async function loadOrbState(){
    const id=btn.dataset.openOrb;btn.disabled=orbBusy||Number(d.snow_coins)<Number(d.prices[id]);
   });
  }catch(e){
-  $('snowOrbBalance').textContent='НЕДОСТУПНО';$('snowOrbWealth').textContent='';
+  $('snowOrbBalance').textContent='НЕДОСТУПНО';$('snowOrbWealth').textContent='—';
   document.querySelectorAll('[data-open-orb]').forEach(b=>b.disabled=true);
  }
 }
