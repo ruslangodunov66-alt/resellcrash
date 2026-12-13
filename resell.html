@@ -5107,13 +5107,21 @@ html,body{max-width:100%;overflow-x:hidden!important;overscroll-behavior-x:none!
     if(!userId){ setBalance(0); setProgress(0); statusText.textContent='Открой проект через Telegram'; return null; }
     statusText.textContent='Синхронизация…';
     let lastError=null;
-    for(let attempt=0;attempt<1;attempt++){
+    // Profile bootstrap is the gate for first-time registration. Give transient
+    // network/proxy/SQLite hiccups a few bounded retries instead of failing on
+    // the very first dropped request (the previous code allowed only one try).
+    for(let attempt=0;attempt<3;attempt++){
       try{
-        const resp=await apiFetch(`${API_BASE}/profile/${encodeURIComponent(userId)}?t=${Date.now()}`,{method:'GET'},1);
+        const resp=await apiFetch(`${API_BASE}/profile/${encodeURIComponent(userId)}?t=${Date.now()}`,{method:'GET'},2);
         const data=await resp.json(); profileData=data; window.__resellProfileData=data; __lastServerStateTs=Number(data.server_state_ts||0); try{updateStarterGoalsCard();}catch(_){} try{window.renderRewardAd?.();}catch(_){} try{window.__resellUpdateNavIndicators?.();}catch(_){} try{window.updateQuestNotice?.();}catch(_){}
         if(data.registration_complete===false||data.registration_complete===0||data.registration_required===true){setBalance(primaryBalance(data));setProgress(0);statusText.textContent=data.registration_test?'Тест регистрации':'Требуется регистрация';if(!registrationRequired && !launchSequenceActive)openRegistration(Boolean(data.registration_test));return data;}
         setBalance(primaryBalance(data)); epochData=data.epoch||null; setProgress(Number(data.epoch_progress??epochData?.progress??0)); rcoinData=data.rcoin||null; renderRcoin(); statusText.textContent='Баланс синхронизирован'; $('.status-dot').style.background='var(--success)'; try{if(data.engagement){engagementData=data.engagement;renderEngagement();}await loadEngagement();await loadRcoinStatus();}catch(_){ } if(!launchSequenceActive && !registrationRequired){setTimeout(()=>initResellExtraQuest({auto:true}).catch(()=>{}),180);} return data;
-      }catch(e){lastError=e;if(attempt<2)await new Promise(r=>setTimeout(r,250));}
+      }catch(e){
+        lastError=e;
+        // Authentication failures are not repaired by hammering the API.
+        if(Number(e?.status||0)===401) break;
+        if(attempt<2)await new Promise(r=>setTimeout(r,350*(attempt+1)));
+      }
     }
     console.warn('Profile load failed:',lastError);
     if(profileData){setBalance(primaryBalance(profileData));statusText.textContent='Офлайн · показаны последние данные';return profileData;}
