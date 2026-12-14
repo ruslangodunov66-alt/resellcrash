@@ -3420,9 +3420,10 @@ html.resell-page-hidden *::after {
 <span class="nav-label">Друзья</span>
 <span aria-hidden="true" class="nav-dot" data-nav-notice="friends"></span>
 </button>
-<button class="nav-item" data-nav="profile">
-<svg class="nav-icon" fill="none" stroke="currentColor" stroke-width="2" viewbox="0 0 24 24"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c1.5-4 4.1-6 8-6s6.5 2 8 6"></path></svg>
+<button class="nav-item profile-nav-item" data-nav="profile" aria-label="Профиль">
+<span class="profile-nav-avatar" id="profileNavAvatar"><span class="profile-nav-avatar-fallback">R</span></span>
 <span class="nav-label">Профиль</span>
+<span class="profile-nav-new" id="profileNavNew" aria-label="Новый раздел">NEW</span>
 </button>
 </nav>
 <div aria-hidden="true" class="intro-overlay" id="introOverlay">
@@ -12369,9 +12370,33 @@ async function initFarm(){
     }
     return custCache;
   }
+  function updateProfileNavAvatar(character){
+    const host=document.getElementById('profileNavAvatar');
+    if(!host)return;
+    const key=character?.image_key||'green_hood';
+    const src=window.RESSELL_CHARACTER_AVATARS?.[key];
+    if(src){
+      const safeName=String(character?.name||'Персонаж RESSELL').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+      host.innerHTML=`<img class="profile-nav-avatar-image" src="${src}" alt="${safeName}">`;
+      host.dataset.character=String(character?.id||key);
+    }else if(!host.querySelector('img')){
+      host.innerHTML='<span class="profile-nav-avatar-fallback">R</span>';
+    }
+  }
+  function markProfileVisited(){
+    try{localStorage.setItem('resell_profile_seen_v1','1');}catch(_){}
+    const badge=document.getElementById('profileNavNew');
+    if(badge)badge.hidden=true;
+  }
+  window.__resellMarkProfileVisited=markProfileVisited;
+  document.addEventListener('click',e=>{
+    if(e.target?.closest?.('[data-nav="profile"],#profileBtn'))markProfileVisited();
+  },true);
+  try{if(localStorage.getItem('resell_profile_seen_v1')==='1'){const badge=document.getElementById('profileNavNew');if(badge)badge.hidden=true;}}catch(_){}
   function applyEquipped(d){
     const c=core(),skins=(d?.skins||[]).map(normalizeSkin),eq=d?.equipped_slots||{};
     const r=skins.find(x=>x.id===eq.rhold),nick=skins.find(x=>x.id===eq.nick),av=skins.find(x=>x.id===eq.avatar),character=skins.find(x=>x.id===eq.character);
+    updateProfileNavAvatar(character||{id:'character_green_hood',image_key:'green_hood',name:'GREEN HOOD'});
     const panel=document.getElementById('farmPanel');
     if(panel&&r){panel.style.setProperty('--rhold-bg',r.bg||'');panel.style.setProperty('--rhold-border',r.border||'');panel.style.setProperty('--rhold-glow',r.glow||'');panel.style.setProperty('--rhold-accent',r.accent||'');panel.dataset.rholdSkin=r.id;}
     const name=document.querySelector('.balance-name');
@@ -12478,6 +12503,8 @@ async function initFarm(){
     renderProfileCharacterPicker();
     return custCache;
   };
+  // Fetch equipped character once at startup for the bottom navigation avatar.
+  window.__resellLoadCharacterForProfile().catch(()=>updateProfileNavAvatar({id:'character_green_hood',image_key:'green_hood',name:'GREEN HOOD'}));
   document.addEventListener('click',async e=>{
     const button=e.target?.closest?.('[data-profile-character]');
     if(!button||custBusy)return;
@@ -25622,5 +25649,16 @@ main.app > .luxury-club-featured-wrap{
 @media(prefers-reduced-motion:reduce){.profile-character-option{transition:none}}
 </style>
 
+
+<style id="resell-profile-nav-avatar-new-v1">
+.profile-nav-item{overflow:visible!important;position:relative!important}
+.profile-nav-avatar{width:27px;height:27px;display:grid;place-items:center;position:relative;flex:none;border-radius:9px;overflow:hidden;background:linear-gradient(145deg,#202820,#090d09);border:1.5px solid rgba(183,255,106,.62);box-shadow:0 0 12px rgba(140,255,95,.12)}
+.profile-nav-avatar-image{display:block;width:100%;height:100%;object-fit:cover;border-radius:7px}
+.profile-nav-avatar-fallback{font:950 12px/1 Montserrat,sans-serif;color:#b7ff6a}
+.profile-nav-new{position:absolute;top:-5px;right:-11px;z-index:5;padding:3px 5px;border-radius:6px;background:#b7ff6a;color:#071006;font:1000 6px/1 Montserrat,sans-serif;letter-spacing:.5px;box-shadow:0 0 12px rgba(183,255,106,.42);animation:profileNewPulse 1.6s ease-in-out infinite}
+.profile-nav-new[hidden]{display:none!important}
+@keyframes profileNewPulse{50%{transform:translateY(-1px) scale(1.06);box-shadow:0 0 17px rgba(183,255,106,.68)}}
+@media(prefers-reduced-motion:reduce){.profile-nav-new{animation:none}}
+</style>
 </body>
 </html>
