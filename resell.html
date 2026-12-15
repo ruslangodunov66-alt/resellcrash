@@ -6019,7 +6019,7 @@ const DAILY_MONEY_ASSETS={
   function stopFarmAnimation(){
     stopFarmHaptics();
     if(holdTimer){ clearTimeout(holdTimer); holdTimer=null; }
-    if(farmRafId){ cancelAnimationFrame(farmRafId); farmRafId=null; }
+    if(farmRafId){ clearTimeout(farmRafId); farmRafId=null; }
     if(farmStatusPollId){ clearInterval(farmStatusPollId); farmStatusPollId=null; }
   }
 
@@ -6053,11 +6053,14 @@ const DAILY_MONEY_ASSETS={
         // using the server-provided remaining time; it never unlocks a stale UI.
         completeStandaloneFarm().catch(()=>{});
       }
-      farmRafId=requestAnimationFrame(tick);
+      // The farm counter is informational, not a game simulation.
+      // Updating it 10 times/second is visually smooth while avoiding a
+      // permanent 60 Hz JavaScript loop on mobile devices.
+      farmRafId=window.setTimeout(tick,100);
     };
     startFarmHaptics();
     syncActiveFarmSnapshot = async function(){ return; };
-    farmRafId=requestAnimationFrame(tick);
+    farmRafId=window.setTimeout(tick,0);
   }
 
   function farmSessionElapsedMs(){
@@ -22650,10 +22653,10 @@ main.app{
 </style>
 <div id="snowMonopolyApp" aria-hidden="true"><div class="snowm-bg"></div><main class="snowcatch-shell">
  <header class="snowcatch-head"><div class="snowcatch-brand"><span class="snowcatch-mark">R</span><div><b>SNOW CATCH</b><small>RESSELL · NEW YEAR EVENT</small></div></div><button class="snowcatch-close" id="snowmClose" aria-label="Закрыть">×</button></header>
- <section class="snowcatch-hero"><div class="snowcatch-kicker">WINTER SEASON · 2026</div><h1>SNOW<br>CATCH</h1><p>Лови падающие Snow Coins и уворачивайся от бомб.<br>У тебя всего 60 секунд и 3 жизни.</p>
+ <section class="snowcatch-hero"><div class="snowcatch-kicker">WINTER SEASON · 2026</div><h1>SNOW<br>CATCH</h1><p>Лови падающие Snow Coins и уворачивайся от бомб.<br>У тебя 60 секунд, чтобы собрать до 250 монет.</p>
  <div class="snowcatch-stats"><div class="snowcatch-stat"><span>SNOW COINS</span><b class="green" id="snowCatchScore">0</b></div><div class="snowcatch-stat"><span>ВРЕМЯ</span><b id="snowCatchTime">60</b></div><div class="snowcatch-stat"><span>ЖИЗНИ</span><b id="snowCatchLives">♥♥♥</b></div></div><div class="snowcatch-progress"><i id="snowCatchProgress"></i></div></section>
- <section class="snowcatch-stage" id="snowCatchStage"><div class="snowcatch-hint" id="snowCatchHint">НАЖИМАЙ НА SNOW COINS · НЕ ТРОГАЙ БОМБЫ</div><div class="snowcatch-stage-message" id="snowCatchOverlay"><div class="snowcatch-message-card"><strong id="snowCatchOverlayTitle">ГОТОВ К ОХОТЕ?</strong><p id="snowCatchOverlayText">За 60 секунд собери как можно больше Snow Coins. За каждую бомбу теряешь жизнь.</p><button class="snowcatch-btn" id="snowCatchStart">НАЧАТЬ ИГРУ</button></div></div></section>
- <div class="snowcatch-controls"><button class="snowcatch-btn secondary" id="snowCatchSound">ЗВУК: ВКЛ</button><button class="snowcatch-btn secondary" id="snowCatchExit">ВЫЙТИ</button></div><div class="snowcatch-note">Максимум за раунд — 100 Snow Coins. Золотые монеты дают больше очков. Три попадания по бомбам завершают игру.</div>
+ <section class="snowcatch-stage" id="snowCatchStage"><div class="snowcatch-hint" id="snowCatchHint">НАЖИМАЙ НА SNOW COINS · НЕ ТРОГАЙ БОМБЫ</div><div class="snowcatch-stage-message" id="snowCatchOverlay"><div class="snowcatch-message-card"><strong id="snowCatchOverlayTitle">ГОТОВ К ОХОТЕ?</strong><p id="snowCatchOverlayText">За 60 секунд собери до 250 Snow Coins. Монеты падают чаще, золотые дают больше. За каждую пойманную бомбу теряешь жизнь.</p><button class="snowcatch-btn" id="snowCatchStart">НАЧАТЬ ИГРУ</button></div></div></section>
+ <div class="snowcatch-controls"><button class="snowcatch-btn secondary" id="snowCatchSound">ЗВУК: ВКЛ</button><button class="snowcatch-btn secondary" id="snowCatchExit">ВЫЙТИ</button></div><div class="snowcatch-note">Максимум за раунд — 250 Snow Coins. Лови серебряные и золотые монеты, избегай бомб. Три попадания по бомбам завершают игру.</div>
 
  </main></div>
 
@@ -22674,9 +22677,11 @@ html.resell-low-end #snowMonopolyApp .snowcatch-item{filter:none!important;will-
 <script id="snow-catch-js-v1">
 (()=>{'use strict';const app=document.getElementById('snowMonopolyApp');if(!app||window.__snowCatchInit)return;window.__snowCatchInit=true;const $=id=>document.getElementById(id);let active=false,score=0,lives=3,left=60,timer=0,spawner=0,bombSpawner=0,soundOn=true,ctx=null,items=new Set(),lastSpawn=0,ended=false;const stage=$('snowCatchStage');
 const lowEndDevice=(()=>{try{const c=navigator.hardwareConcurrency||8,m=navigator.deviceMemory||8,save=!!(navigator.connection&&navigator.connection.saveData),reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;return c<=4||m<=4||save||reduced}catch(_){return false}})();
-const maxActiveItems=lowEndDevice?5:8;
+const maxActiveItems=lowEndDevice?12:16;
 if(lowEndDevice)document.documentElement.classList.add('resell-low-end');
 const SNOW_CATCH_API='https://resellgame.bothost.tech';let serverSessionId='',starting=false;
+const snowCoinSvg=(gold=false)=>`<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="sc-metal-${gold?'g':'s'}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${gold?'#fff5b8':'#ffffff'}"/><stop offset=".28" stop-color="${gold?'#ffd45b':'#dff8ff'}"/><stop offset=".62" stop-color="${gold?'#d18a16':'#83b5c8'}"/><stop offset="1" stop-color="${gold?'#fff0a0':'#f8ffff'}"/></linearGradient><radialGradient id="sc-core-${gold?'g':'s'}"><stop stop-color="${gold?'#fff8d2':'#f8ffff'}"/><stop offset="1" stop-color="${gold?'#d99b24':'#9bc8d7'}"/></radialGradient></defs><circle cx="32" cy="32" r="29" fill="#07121b" opacity=".42"/><circle cx="32" cy="30" r="27" fill="url(#sc-metal-${gold?'g':'s'})" stroke="${gold?'#fff0a4':'#f2ffff'}" stroke-width="2"/><circle cx="32" cy="30" r="21.5" fill="url(#sc-core-${gold?'g':'s'})" stroke="${gold?'#b87916':'#5f9bad'}" stroke-width="1.5"/><circle cx="32" cy="30" r="17.5" fill="none" stroke="#ffffff" stroke-opacity=".65" stroke-width="1"/><path d="M32 16v28M20 23l24 14M20 37l24-14M32 16l-4 5m4-5 4 5M32 44l-4-5m4 5 4-5M20 23l6 1m-6-1 2 6m22 8-6-1m6 1-2-6M20 37l6-1m-6 1 2-6m22-8-6 1m6-1-2 6" fill="none" stroke="${gold?'#9b6416':'#39788c'}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="20" r="3" fill="#fff" opacity=".8"/></svg>`;
+const snowBombSvg='<svg viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="sc-bomb" cx="32%" cy="24%"><stop stop-color="#69717c"/><stop offset=".55" stop-color="#252c35"/><stop offset="1" stop-color="#080d13"/></radialGradient></defs><path d="M38 13l8-8 7 2-2 9-8 6" fill="none" stroke="#d7e2eb" stroke-width="4" stroke-linecap="round"/><path d="M49 5l8-3m-6 9 9 1" stroke="#ffb34e" stroke-width="3" stroke-linecap="round"/><circle cx="30" cy="36" r="23" fill="url(#sc-bomb)" stroke="#aab8c5" stroke-width="2"/><path d="M17 25q8-10 18-7" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="4" stroke-linecap="round"/><path d="M30 25v22m-10-11h20m-17-8 14 16m0-16L23 44" stroke="#ff6a66" stroke-width="2.4" stroke-linecap="round"/></svg>';
 function getResellSession(){try{return String(sessionStorage.getItem('resell_server_session_v4')||localStorage.getItem('resell_server_session_v4')||'').trim()}catch(_){return ''}}
 function authHeaders(){const raw=String(window.Telegram?.WebApp?.initData||'');const session=getResellSession();const h={'Content-Type':'application/json','Accept':'application/json','Cache-Control':'no-store'};if(raw)h['X-Telegram-Init-Data']=raw;if(session){h['X-Resell-Session']=session;h['Authorization']='Bearer '+session;}else if(raw){h['Authorization']='tma '+raw;}return h}
 function telegramId(){let id=Number(window.Telegram?.WebApp?.initDataUnsafe?.user?.id||0);if(!id){try{const p=new URLSearchParams(String(window.Telegram?.WebApp?.initData||''));id=Number(JSON.parse(p.get('user')||'{}').id||0)}catch(_){}}return id}
@@ -22688,21 +22693,7 @@ function audio(freq=520,duration=.08,type='sine',volume=.035){if(!soundOn)return
 function update(){ $('snowCatchScore').textContent=score;$('snowCatchTime').textContent=left;$('snowCatchLives').textContent='♥'.repeat(lives)+'♡'.repeat(3-lives);$('snowCatchProgress').style.transform=`scaleX(${left/60})`;}
 function floatText(x,y,text){const el=document.createElement('span');el.className='snowcatch-float';el.textContent=text;el.style.left=x+'px';el.style.top=y+'px';stage.append(el);setTimeout(()=>el.remove(),460)}
 function removeItem(el){items.delete(el);el.remove()}
-function spawn(kind){if(!active||ended||items.size>=maxActiveItems)return;const el=document.createElement('button');el.type='button';el.className='snowcatch-item '+kind;el.setAttribute('aria-label',kind==='bomb'?'Бомба':'Snow Coin');const gold=kind==='coin'&&Math.random()<.13;const value=gold?3:1;el.textContent=kind==='bomb'?'💣':gold?'🪙':'❄️';if(gold)el.classList.add('gold');const rect=stage.getBoundingClientRect();const x=12+Math.random()*76;el.style.left=x+'%';const duration=(lowEndDevice?(kind==='bomb'?1.75:1.95):(kind==='bomb'?1.35:1.55))+Math.random()*.28;el.style.setProperty('--fall',duration+'s');stage.append(el);items.add(el);let caught=false;const collect=e=>{if(e){e.preventDefault();e.stopPropagation()}
-/* The visible playfield is the source of truth. On some mobile WebViews the
-   local active flag can become stale while the round is still visibly running. */
-if(caught||ended||!app.classList.contains('open')||!stage.classList.contains('is-playing'))return;
-if(!active)active=true;
-caught=true;el.disabled=true;el.classList.add('caught');
-const r=el.getBoundingClientRect(),sr=stage.getBoundingClientRect();
-if(kind==='bomb'){lives=Math.max(0,lives-1);audio(115,.22,'sawtooth',.06);floatText(r.left-sr.left+(r.width/2),r.top-sr.top+(r.height/2),'−1 ЖИЗНЬ');}
-else{score=Math.min(100,score+value);audio(gold?920:660,.09,'triangle',gold?.055:.035);floatText(r.left-sr.left+(r.width/2),r.top-sr.top+(r.height/2),'+'+value);}
-update();setTimeout(()=>removeItem(el),190);
-if(lives<=0)finish('Жизни закончились');else if(score>=100)finish('Максимум собран!');
-};
-/* pointerdown gives instant feedback; click is a fallback for older WebViews.
-   caught guarantees that the two event paths can never award twice. */
-el.addEventListener('pointerdown',collect,{passive:false});el.addEventListener('click',collect);el.addEventListener('animationend',()=>removeItem(el));}
+function spawn(kind){if(!active||ended||items.size>=maxActiveItems)return;const el=document.createElement('button');el.type='button';el.className='snowcatch-item '+kind;el.setAttribute('aria-label',kind==='bomb'?'Бомба':'Snow Coin');const gold=kind==='coin'&&Math.random()<.25;const value=gold?3:1;el.innerHTML=kind==='bomb'?snowBombSvg:snowCoinSvg(gold);if(gold)el.classList.add('gold');const x=8+Math.random()*84;el.style.left=x+'%';const duration=(lowEndDevice?(kind==='bomb'?2.55:2.65):(kind==='bomb'?2.25:2.4))+Math.random()*.38;el.style.setProperty('--fall',duration+'s');stage.append(el);items.add(el);let caught=false;const collect=e=>{if(e){e.preventDefault();e.stopPropagation()}if(caught||ended||!app.classList.contains('open')||!stage.classList.contains('is-playing'))return;if(!active)active=true;caught=true;el.disabled=true;el.classList.add('caught');const r=el.getBoundingClientRect(),sr=stage.getBoundingClientRect();if(kind==='bomb'){lives=Math.max(0,lives-1);audio(115,.22,'sawtooth',.06);try{navigator.vibrate?.(28)}catch(_){}floatText(r.left-sr.left+(r.width/2),r.top-sr.top+(r.height/2),'−1 ЖИЗНЬ')}else{const gained=Math.min(value,250-score);score+=gained;audio(gold?980:710,.09,'triangle',gold?.06:.04);try{navigator.vibrate?.(gold?18:10)}catch(_){}floatText(r.left-sr.left+(r.width/2),r.top-sr.top+(r.height/2),'+'+gained)}update();setTimeout(()=>removeItem(el),190);if(lives<=0)finish('Жизни закончились');else if(score>=250)finish('Собраны все 250 Snow Coins')};el.addEventListener('pointerdown',collect,{passive:false});el.addEventListener('click',collect);el.addEventListener('animationend',()=>removeItem(el));}
 function clearItems(){for(const el of [...items])removeItem(el)}
 async function start(){
 if(active||starting)return;
@@ -22722,8 +22713,8 @@ try{
  $('snowCatchHint').textContent='ЛОВИ МОНЕТЫ · ИЗБЕГАЙ БОМБ';startButton.textContent='ИГРАТЬ ЕЩЁ';audio(620,.12,'sine');
  if(left<=0){finish('Время раунда вышло');return;}
  timer=setInterval(()=>{if(!active||ended)return;left=Math.max(0,duration-Math.floor((Date.now()-startAt)/1000));update();if(left<=0)finish('Время вышло');},1000);
- spawner=setInterval(()=>{if(active&&!ended&&score<100)spawn('coin')},lowEndDevice?780:560);
- bombSpawner=setInterval(()=>{if(active&&!ended)spawn('bomb')},lowEndDevice?2550:1950);
+ spawner=setInterval(()=>{if(active&&!ended&&score<250)spawn('coin')},lowEndDevice?185:145);
+ bombSpawner=setInterval(()=>{if(active&&!ended)spawn('bomb')},lowEndDevice?4700:4100);
  spawn('coin');setTimeout(()=>{if(active&&!ended)spawn('coin')},220);
 }catch(err){
  active=false;ended=false;stop(true);$('snowCatchOverlayTitle').textContent='НЕ УДАЛОСЬ НАЧАТЬ';
@@ -22732,7 +22723,7 @@ try{
 }
 let startAt=0;
 function stop(clear=true){active=false;clearInterval(timer);clearInterval(spawner);clearInterval(bombSpawner);timer=spawner=bombSpawner=0;stage.classList.remove('is-playing');if(clear)clearItems()}
-async function finish(reason){if(ended)return;ended=true;stop(false);clearItems();$('snowCatchOverlayTitle').textContent=score>=100?'ИДЕАЛЬНО!':lives<=0?'БУМ! ТРИ ЖИЗНИ ПОТРАЧЕНЫ':'РАУНД ОКОНЧЕН';$('snowCatchOverlayText').textContent=`${reason}. Проверяем результат на сервере…`;$('snowCatchStart').textContent='ИГРАТЬ ЕЩЁ';$('snowCatchOverlay').hidden=false;$('snowCatchHint').textContent='РЕЗУЛЬТАТ РАУНДА';audio(score>=50?780:260, .28,score>=50?'triangle':'sawtooth',.045);try{const tg=await waitTelegramIdentity();if(!tg||!serverSessionId)throw new Error('Не найдена активная сессия раунда');const result=await snowApi('/games/snow-catch/finish',{tg_id:tg,session_id:serverSessionId,score,lives_left:lives});$('snowCatchOverlayText').textContent=`${reason}. Собрано ${score} Snow Coins. На серверный счёт начислено: ${result.reward}. Всего Snow Coins: ${result.snow_coins}.`;}catch(err){$('snowCatchOverlayText').textContent=`${reason}. Локальный результат: ${score}. Не удалось сохранить награду: ${err.message||'ошибка сервера'}.`;}}
+async function finish(reason){if(ended)return;ended=true;stop(false);clearItems();$('snowCatchOverlayTitle').textContent=score>=250?'250 SNOW COINS!':lives<=0?'БУМ! ТРИ ЖИЗНИ ПОТРАЧЕНЫ':'РАУНД ОКОНЧЕН';$('snowCatchOverlayText').textContent=`${reason}. Проверяем результат на сервере…`;$('snowCatchStart').textContent='ИГРАТЬ ЕЩЁ';$('snowCatchOverlay').hidden=false;$('snowCatchHint').textContent='РЕЗУЛЬТАТ РАУНДА';audio(score>=50?780:260, .28,score>=50?'triangle':'sawtooth',.045);try{const tg=await waitTelegramIdentity();if(!tg||!serverSessionId)throw new Error('Не найдена активная сессия раунда');const result=await snowApi('/games/snow-catch/finish',{tg_id:tg,session_id:serverSessionId,score,lives_left:lives});$('snowCatchOverlayText').textContent=`${reason}. Собрано ${score} Snow Coins. На серверный счёт начислено: ${result.reward}. Всего Snow Coins: ${result.snow_coins}.`;}catch(err){$('snowCatchOverlayText').textContent=`${reason}. Локальный результат: ${score}. Не удалось сохранить награду: ${err.message||'ошибка сервера'}.`;}}
 $('snowMonopolyOpen')?.addEventListener('click',open);$('snowmClose')?.addEventListener('click',close);$('snowCatchStart')?.addEventListener('click',start);$('snowCatchExit')?.addEventListener('click',close);$('snowCatchSound')?.addEventListener('click',()=>{soundOn=!soundOn;$('snowCatchSound').textContent='ЗВУК: '+(soundOn?'ВКЛ':'ВЫКЛ');if(soundOn)audio(600,.08)});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&app.classList.contains('open'))close()});
 
 
@@ -23897,5 +23888,135 @@ main.app > .luxury-club-featured-wrap{
 @keyframes profileNewPulse{50%{transform:translateY(-1px) scale(1.06);box-shadow:0 0 17px rgba(183,255,106,.68)}}
 @media(prefers-reduced-motion:reduce){.profile-nav-new{animation:none}}
 </style>
+
+<!-- RESSELL PERFORMANCE GUARD: no visual redesign; pause hidden-page motion and defer offscreen image decoding. -->
+<style id="resell-performance-guard-v1">
+  html.resell-page-hidden *,
+  html.resell-page-hidden *::before,
+  html.resell-page-hidden *::after,
+  .resell-perf-offscreen,
+  .resell-perf-offscreen *,
+  .resell-perf-offscreen *::before,
+  .resell-perf-offscreen *::after {
+    animation-play-state: paused !important;
+  }
+</style>
+<script id="resell-performance-guard-v1-js">
+(function(){
+  'use strict';
+  var root=document.documentElement;
+  function syncVisibility(){
+    root.classList.toggle('resell-page-hidden',document.visibilityState!=='visible');
+  }
+  document.addEventListener('visibilitychange',syncVisibility,{passive:true});
+  syncVisibility();
+
+  // Keep the initially visible interface eager; defer decoding of images
+  // outside the first viewport. This does not change image sources or quality.
+  var imageObserver = ('IntersectionObserver' in window)
+    ? new IntersectionObserver(function(entries){
+        entries.forEach(function(entry){
+          if(!entry.isIntersecting) return;
+          var img=entry.target;
+          try{ img.loading='lazy'; img.decoding='async'; }catch(_){}
+          imageObserver.unobserve(img);
+        });
+      },{root:null,rootMargin:'500px 0px',threshold:0.01})
+    : null;
+
+  // Decorative animations in completely off-screen panels are paused and
+  // resume automatically before the panel becomes visible again.
+  var motionSelector='.section,.farm-panel,.engagement-v3,.roadmap,.era-map,.snow-orb-section,.daily-login-v4,.game-card';
+  var motionObserver=('IntersectionObserver' in window)
+    ? new IntersectionObserver(function(entries){
+        entries.forEach(function(entry){
+          entry.target.classList.toggle('resell-perf-offscreen',!entry.isIntersecting);
+        });
+      },{root:null,rootMargin:'120px 0px',threshold:0.01})
+    : null;
+
+  function prepareMotion(scope){
+    if(!motionObserver||!scope) return;
+    if(scope.nodeType!==1) return;
+    if(scope.matches&&scope.matches(motionSelector)&&scope.dataset.resellMotionObserved!=='1'){
+      scope.dataset.resellMotionObserved='1';
+      motionObserver.observe(scope);
+    }
+    if(scope.querySelectorAll){
+      scope.querySelectorAll(motionSelector).forEach(function(el){
+        if(el.dataset.resellMotionObserved==='1') return;
+        el.dataset.resellMotionObserved='1';
+        motionObserver.observe(el);
+      });
+    }
+  }
+
+  function prepareImages(scope){
+    if(!scope) return;
+    var list=[];
+    if(scope.tagName==='IMG') list.push(scope);
+    if(scope.querySelectorAll) list=list.concat(Array.prototype.slice.call(scope.querySelectorAll('img')));
+    list.forEach(function(img){
+      if(img.dataset.resellPerfPrepared==='1') return;
+      img.dataset.resellPerfPrepared='1';
+      try{ img.decoding='async'; }catch(_){}
+      if(!imageObserver) return;
+      // Do not defer images already in or immediately around the viewport.
+      var r;
+      try{r=img.getBoundingClientRect();}catch(_){return;}
+      if(r.bottom < -500 || r.top > (window.innerHeight||700)+500){
+        imageObserver.observe(img);
+      }
+    });
+  }
+
+  function bootImages(){
+    prepareImages(document);
+    prepareMotion(document.body||document.documentElement);
+    if(!('MutationObserver' in window)) return;
+    var queued=false;
+    var mo=new MutationObserver(function(records){
+      if(queued) return;
+      queued=true;
+      window.requestAnimationFrame(function(){
+        queued=false;
+        records.forEach(function(record){
+          record.addedNodes && record.addedNodes.forEach(function(node){
+            if(node && node.nodeType===1){
+              prepareImages(node);
+              prepareMotion(node);
+            }
+          });
+        });
+      });
+    });
+    mo.observe(document.body||document.documentElement,{childList:true,subtree:true});
+  }
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded',bootImages,{once:true});
+  }else{
+    bootImages();
+  }
+})();
+</script>
+
+
+<style id="snow-catch-premium-visuals-v3">
+#snowMonopolyApp .snowcatch-item{width:66px;height:66px;padding:3px;display:grid;place-items:center;filter:drop-shadow(0 5px 8px rgba(0,0,0,.42));}
+#snowMonopolyApp .snowcatch-item.coin svg{display:block;width:58px;height:58px;overflow:visible;filter:drop-shadow(0 0 5px rgba(191,239,255,.55));}
+#snowMonopolyApp .snowcatch-item.coin.gold svg{filter:drop-shadow(0 0 10px rgba(255,201,74,.9));}
+#snowMonopolyApp .snowcatch-item.bomb svg{display:block;width:54px;height:54px;filter:drop-shadow(0 4px 8px rgba(0,0,0,.5));}
+#snowMonopolyApp .snowcatch-item.caught{animation:snowcatch-premium-pop .19s cubic-bezier(.16,.8,.25,1) forwards!important;}
+#snowMonopolyApp .snowcatch-item:active{transform:translateX(-50%) scale(.82);}
+#snowMonopolyApp .snowcatch-stage:before{opacity:.42!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%23e8fbff' stroke-width='1.5' stroke-linecap='round' opacity='.85'%3E%3Cpath d='M24 5v38M7.5 14.5l33 19M7.5 33.5l33-19M24 5l-3 5m3-5 3 5M24 43l-3-5m3 5 3-5M7.5 14.5l6 .5m-6-.5 2 6m27 13 6 .5m-6-.5 2-6M7.5 33.5l6-.5m-6 .5 2-6m27-13 6-.5m-6 .5 2 6'/%3E%3C/g%3E%3C/svg%3E"),radial-gradient(circle,rgba(255,255,255,.85) 1px,transparent 1.8px),radial-gradient(circle,rgba(203,238,255,.7) 1px,transparent 1.8px)!important;background-size:48px 48px,37px 37px,69px 69px!important;background-position:0 0,12px 4px,27px 19px!important;animation:snowcatch-snow 5.2s linear infinite!important;}
+@keyframes snowcatch-premium-pop{0%{opacity:1;transform:translateX(-50%) scale(1)}55%{opacity:.95;transform:translateX(-50%) scale(1.28)}100%{opacity:0;transform:translateX(-50%) scale(1.65)}}
+#snowMonopolyApp .snowcatch-float{padding:4px 8px;border:1px solid rgba(218,255,178,.45);border-radius:999px;background:rgba(8,24,14,.82);box-shadow:0 4px 14px rgba(0,0,0,.3);font-variant-numeric:tabular-nums;}
+html.resell-low-end #snowMonopolyApp .snowcatch-item{width:62px;height:62px;filter:none!important;}
+html.resell-low-end #snowMonopolyApp .snowcatch-item.coin svg{width:54px;height:54px;filter:none!important;}
+html.resell-low-end #snowMonopolyApp .snowcatch-stage:before{animation-duration:7s!important;opacity:.24!important;}
+@media(prefers-reduced-motion:reduce){#snowMonopolyApp .snowcatch-stage:before{animation:none!important}}
+</style>
+
 </body>
 </html>
+
