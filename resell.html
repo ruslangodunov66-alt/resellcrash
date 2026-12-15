@@ -22661,23 +22661,13 @@ main.app{
  </main></div>
 
 <style id="snow-catch-performance-v2">
-/* Snow Catch performance profile: keep transforms GPU-friendly and avoid expensive filters. */
-#snowMonopolyApp .snowcatch-item{animation-duration:var(--fall,1.8s)!important;filter:none!important;box-shadow:none!important;}
-#snowMonopolyApp .snowcatch-stage:before{animation-duration:3.2s!important;}
-#snowMonopolyApp .snowcatch-stage{contain:layout paint;isolation:isolate;}
-#snowMonopolyApp .snowcatch-item{contain:layout paint;backface-visibility:hidden;-webkit-backface-visibility:hidden;}
-html.resell-low-end #snowMonopolyApp .snowcatch-hero,
-html.resell-low-end #snowMonopolyApp .snowcatch-stat,
-html.resell-low-end #snowMonopolyApp .snowcatch-stage,
-html.resell-low-end #snowMonopolyApp .snowcatch-message-card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important;}
-html.resell-low-end #snowMonopolyApp .snowcatch-stage:before{animation-duration:2.8s!important;opacity:.18!important;}
-html.resell-low-end #snowMonopolyApp .snowcatch-item{filter:none!important;will-change:transform; width:64px;height:64px;}
-@media(prefers-reduced-motion:reduce){#snowMonopolyApp .snowcatch-item{animation-duration:var(--fall,1.8s)!important;}#snowMonopolyApp .snowcatch-stage:before{animation:none!important;}}
+/* Mild optimization only: preserve the original visual treatment and full motion. */
+#snowMonopolyApp .snowcatch-item{backface-visibility:hidden;-webkit-backface-visibility:hidden;}
 </style>
 <script id="snow-catch-js-v1">
 (()=>{'use strict';const app=document.getElementById('snowMonopolyApp');if(!app||window.__snowCatchInit)return;window.__snowCatchInit=true;const $=id=>document.getElementById(id);let active=false,score=0,lives=3,left=60,timer=0,spawner=0,bombSpawner=0,soundOn=true,ctx=null,items=new Set(),lastSpawn=0,ended=false;const stage=$('snowCatchStage');
 const lowEndDevice=(()=>{try{const c=navigator.hardwareConcurrency||8,m=navigator.deviceMemory||8,save=!!(navigator.connection&&navigator.connection.saveData),reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;return c<=4||m<=4||save||reduced}catch(_){return false}})();
-const maxActiveItems=lowEndDevice?12:16;
+const maxActiveItems=24;
 if(lowEndDevice)document.documentElement.classList.add('resell-low-end');
 const SNOW_CATCH_API='https://resellgame.bothost.tech';let serverSessionId='',starting=false;
 const snowCoinSvg=(gold=false)=>`<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="sc-metal-${gold?'g':'s'}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${gold?'#fff5b8':'#ffffff'}"/><stop offset=".28" stop-color="${gold?'#ffd45b':'#dff8ff'}"/><stop offset=".62" stop-color="${gold?'#d18a16':'#83b5c8'}"/><stop offset="1" stop-color="${gold?'#fff0a0':'#f8ffff'}"/></linearGradient><radialGradient id="sc-core-${gold?'g':'s'}"><stop stop-color="${gold?'#fff8d2':'#f8ffff'}"/><stop offset="1" stop-color="${gold?'#d99b24':'#9bc8d7'}"/></radialGradient></defs><circle cx="32" cy="32" r="29" fill="#07121b" opacity=".42"/><circle cx="32" cy="30" r="27" fill="url(#sc-metal-${gold?'g':'s'})" stroke="${gold?'#fff0a4':'#f2ffff'}" stroke-width="2"/><circle cx="32" cy="30" r="21.5" fill="url(#sc-core-${gold?'g':'s'})" stroke="${gold?'#b87916':'#5f9bad'}" stroke-width="1.5"/><circle cx="32" cy="30" r="17.5" fill="none" stroke="#ffffff" stroke-opacity=".65" stroke-width="1"/><path d="M32 16v28M20 23l24 14M20 37l24-14M32 16l-4 5m4-5 4 5M32 44l-4-5m4 5 4-5M20 23l6 1m-6-1 2 6m22 8-6-1m6 1-2-6M20 37l6-1m-6 1 2-6m22-8-6 1m6-1-2 6" fill="none" stroke="${gold?'#9b6416':'#39788c'}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="20" r="3" fill="#fff" opacity=".8"/></svg>`;
@@ -22690,9 +22680,10 @@ async function snowApi(path,body){const r=await fetch(SNOW_CATCH_API+path,{metho
 function open(){app.classList.add('open');app.style.display='block';app.style.zIndex='2147483000';app.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';document.documentElement.style.overflow='hidden';try{window.Telegram?.WebApp?.expand?.()}catch(_){}try{loadOrbState()}catch(e){console.warn('[SNOW CATCH] orb state:',e)}}
 function close(){stop(false);app.classList.remove('open');app.style.display='none';app.setAttribute('aria-hidden','true');document.body.style.overflow='';document.documentElement.style.overflow='';}
 function audio(freq=520,duration=.08,type='sine',volume=.035){if(!soundOn)return;try{ctx=ctx||new(window.AudioContext||window.webkitAudioContext)();if(ctx.state==='suspended')ctx.resume();const o=ctx.createOscillator(),g=ctx.createGain();o.type=type;o.frequency.setValueAtTime(freq,ctx.currentTime);g.gain.setValueAtTime(volume,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+duration);o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+duration)}catch(_){}}
+function snowHaptic(kind='light'){try{const h=window.Telegram?.WebApp?.HapticFeedback;if(h?.impactOccurred){h.impactOccurred(kind);return}if(h?.selectionChanged){h.selectionChanged();return}}catch(_){}try{navigator.vibrate?.(kind==='medium'?22:kind==='heavy'?30:12)}catch(_){}}
 function update(){ $('snowCatchScore').textContent=score;$('snowCatchTime').textContent=left;$('snowCatchLives').textContent='♥'.repeat(lives)+'♡'.repeat(3-lives);$('snowCatchProgress').style.transform=`scaleX(${left/60})`;}
 function removeItem(el){items.delete(el);el.remove()}
-function spawn(kind){if(!active||ended||items.size>=maxActiveItems)return;const el=document.createElement('button');el.type='button';el.className='snowcatch-item '+kind;el.setAttribute('aria-label',kind==='bomb'?'Бомба':'Snow Coin');const gold=kind==='coin'&&Math.random()<.25;const value=gold?3:1;el.innerHTML=kind==='bomb'?snowBombSvg:snowCoinSvg(gold);if(gold)el.classList.add('gold');const x=8+Math.random()*84;el.style.left=x+'%';const duration=(lowEndDevice?(kind==='bomb'?2.55:2.65):(kind==='bomb'?2.25:2.4))+Math.random()*.38;el.style.setProperty('--fall',duration+'s');el.style.setProperty('--fall-distance',(stage.clientHeight+140)+'px');stage.append(el);items.add(el);let caught=false;const collect=e=>{if(e){e.preventDefault();e.stopPropagation()}if(caught||ended||!app.classList.contains('open')||!stage.classList.contains('is-playing'))return;if(!active)active=true;caught=true;el.disabled=true;el.classList.add('caught');if(kind==='bomb'){lives=Math.max(0,lives-1);audio(115,.22,'sawtooth',.06);try{navigator.vibrate?.(28)}catch(_){}}else{const gained=Math.min(value,250-score);score+=gained;audio(gold?980:710,.09,'triangle',gold?.06:.04);try{navigator.vibrate?.(gold?18:10)}catch(_){}}update();setTimeout(()=>removeItem(el),190);if(lives<=0)finish('Жизни закончились');else if(score>=250)finish('Собраны все 250 Snow Coins')};el.addEventListener('pointerdown',collect,{passive:false});el.addEventListener('click',collect);el.addEventListener('animationend',()=>removeItem(el));}
+function spawn(kind){if(!active||ended||items.size>=maxActiveItems)return;const el=document.createElement('button');el.type='button';el.className='snowcatch-item '+kind;el.setAttribute('aria-label',kind==='bomb'?'Бомба':'Snow Coin');const gold=kind==='coin'&&Math.random()<.25;const value=gold?3:1;el.innerHTML=kind==='bomb'?snowBombSvg:snowCoinSvg(gold);if(gold)el.classList.add('gold');const x=8+Math.random()*84;el.style.left=x+'%';const duration=(lowEndDevice?(kind==='bomb'?2.55:2.65):(kind==='bomb'?2.25:2.4))+Math.random()*.38;el.style.setProperty('--fall',duration+'s');el.style.setProperty('--fall-distance',(stage.clientHeight+140)+'px');stage.append(el);items.add(el);let caught=false;const collect=e=>{if(e){e.preventDefault();e.stopPropagation()}if(caught||ended||!app.classList.contains('open')||!stage.classList.contains('is-playing'))return;if(!active)active=true;caught=true;el.disabled=true;el.classList.add('caught');if(kind==='bomb'){lives=Math.max(0,lives-1);audio(115,.22,'sawtooth',.06);snowHaptic('heavy');}else{const gained=Math.min(value,250-score);score+=gained;audio(gold?980:710,.09,'triangle',gold?.06:.04);snowHaptic(gold?'medium':'light');}update();setTimeout(()=>removeItem(el),190);if(lives<=0)finish('Жизни закончились');else if(score>=250)finish('Собраны все 250 Snow Coins')};el.addEventListener('pointerdown',collect,{passive:false});el.addEventListener('click',collect);el.addEventListener('animationend',()=>removeItem(el));}
 function clearItems(){for(const el of [...items])removeItem(el)}
 async function start(){
 if(active||starting)return;
@@ -22712,7 +22703,7 @@ try{
  $('snowCatchHint').textContent='ЛОВИ МОНЕТЫ · ИЗБЕГАЙ БОМБ';startButton.textContent='ИГРАТЬ ЕЩЁ';audio(620,.12,'sine');
  if(left<=0){finish('Время раунда вышло');return;}
  timer=setInterval(()=>{if(!active||ended)return;left=Math.max(0,duration-Math.floor((Date.now()-startAt)/1000));update();if(left<=0)finish('Время вышло');},1000);
- spawner=setInterval(()=>{if(active&&!ended&&score<250)spawn('coin')},lowEndDevice?185:145);
+ spawner=setInterval(()=>{if(active&&!ended&&score<250)spawn('coin')},145);
  bombSpawner=setInterval(()=>{if(active&&!ended)spawn('bomb')},lowEndDevice?3200:2800);
  spawn('coin');setTimeout(()=>{if(active&&!ended)spawn('coin')},220);
 }catch(err){
@@ -23445,16 +23436,7 @@ body{font-size:14px;}
 #snowMonopolyApp,#snowMonopolyApp *{ -webkit-text-size-adjust:none!important; text-size-adjust:none!important; }
 #snowMonopolyApp .snowcatch-hero h1{font-size:42px!important;}
 /* A low-end class is added only when the device reports limited resources. */
-html.resell-low-end *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
-html.resell-low-end #snowMonopolyApp .snowm-bg{background-attachment:scroll!important;filter:none!important;}
-html.resell-low-end #snowMonopolyApp .snowcatch-hero,
-html.resell-low-end #snowMonopolyApp .snowcatch-stat,
-html.resell-low-end #snowMonopolyApp .snowcatch-stage,
-html.resell-low-end #snowMonopolyApp .snowcatch-stage-message{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}
-html.resell-low-end #snowMonopolyApp .snowcatch-stage{box-shadow:inset 0 0 18px #0007!important;}
-html.resell-low-end #snowMonopolyApp .snowcatch-stage:before{animation:none!important;opacity:.16!important;background-size:58px 58px!important;}
-html.resell-low-end #snowMonopolyApp .snowcatch-item{filter:drop-shadow(0 2px 3px #0008)!important;will-change:transform;}
-html.resell-low-end #snowMonopolyApp .snowcatch-float{animation:none!important;}
+/* Keep Snow Catch's original depth, snow motion and item effects on every device. */
 @media(prefers-reduced-motion:reduce){#snowMonopolyApp .snowcatch-stage:before{animation:none!important}}
 </style>
 
@@ -24010,15 +23992,23 @@ main.app > .luxury-club-featured-wrap{
 #snowMonopolyApp .snowcatch-stage:before{opacity:.42!important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cg fill='none' stroke='%23e8fbff' stroke-width='1.5' stroke-linecap='round' opacity='.85'%3E%3Cpath d='M24 5v38M7.5 14.5l33 19M7.5 33.5l33-19M24 5l-3 5m3-5 3 5M24 43l-3-5m3 5 3-5M7.5 14.5l6 .5m-6-.5 2 6m27 13 6 .5m-6-.5 2-6M7.5 33.5l6-.5m-6 .5 2-6m27-13 6-.5m-6 .5 2 6'/%3E%3C/g%3E%3C/svg%3E"),radial-gradient(circle,rgba(255,255,255,.85) 1px,transparent 1.8px),radial-gradient(circle,rgba(203,238,255,.7) 1px,transparent 1.8px)!important;background-size:48px 48px,37px 37px,69px 69px!important;background-position:0 0,12px 4px,27px 19px!important;animation:snowcatch-snow 4.1s linear infinite!important;}
 @keyframes snowcatch-premium-pop{0%{opacity:1;transform:translateX(-50%) scale(1)}55%{opacity:.95;transform:translateX(-50%) scale(1.28)}100%{opacity:0;transform:translateX(-50%) scale(1.65)}}
 #snowMonopolyApp .snowcatch-float{padding:4px 8px;border:1px solid rgba(218,255,178,.45);border-radius:999px;background:rgba(8,24,14,.82);box-shadow:0 4px 14px rgba(0,0,0,.3);font-variant-numeric:tabular-nums;}
-html.resell-low-end #snowMonopolyApp .snowcatch-item{width:62px;height:62px;filter:none!important;}
-html.resell-low-end #snowMonopolyApp .snowcatch-item.coin svg{width:54px;height:54px;filter:none!important;}
-html.resell-low-end #snowMonopolyApp .snowcatch-stage:before{animation-duration:7s!important;opacity:.24!important;}
+
+
+
 @media(prefers-reduced-motion:reduce){#snowMonopolyApp .snowcatch-stage:before{animation:none!important}}
 </style>
 
 <style id="snow-catch-balanced-performance-v1">
 /* Lightweight compositing hint only; gameplay density and visuals stay unchanged. */
 #snowMonopolyApp .snowcatch-item{backface-visibility:hidden;-webkit-backface-visibility:hidden;}
+</style>
+<style id="snow-catch-precision-touch-v1">
+#snowMonopolyApp .snowcatch-item{width:48px!important;height:48px!important;padding:0!important;contain:layout!important;}
+#snowMonopolyApp .snowcatch-item svg{pointer-events:none!important;overflow:visible!important;}
+#snowMonopolyApp .snowcatch-item.coin svg{width:58px!important;height:58px!important;max-width:none!important;}
+#snowMonopolyApp .snowcatch-item.bomb svg{width:54px!important;height:54px!important;max-width:none!important;}
+#snowMonopolyApp .snowcatch-item{filter:drop-shadow(0 3px 5px rgba(0,0,0,.42))!important;}
+#snowMonopolyApp .snowcatch-stage:before{animation:snowcatch-snow 4.1s linear infinite!important;opacity:.42!important;}
 </style>
 </body>
 </html>
