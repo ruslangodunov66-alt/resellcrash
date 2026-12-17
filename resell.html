@@ -2938,6 +2938,13 @@ body.dubai-mode .tycoon-shell,body.dubai-mode .modal-card{border-color:rgba(224,
 body.dubai-mode .tycoon-top{background:linear-gradient(135deg,#102b38,#173d47 55%,#7d6033)!important;border:1px solid rgba(232,194,117,.45)!important}
 body.dubai-mode .tycoon-btn.primary{background:linear-gradient(135deg,#d9b36b,#f0d99c)!important;color:#17232a!important}
 body.dubai-mode .tycoon-label,body.dubai-mode .tycoon-kicker{color:#e5c27b!important}
+.dubai-progress-card{position:relative;overflow:hidden;margin:0 0 15px;padding:17px 17px 15px;border-radius:20px;border:1px solid rgba(201,165,94,.28);background:linear-gradient(135deg,rgba(24,34,48,.98),rgba(14,20,31,.98) 62%,rgba(53,42,30,.96));box-shadow:0 12px 30px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.045)}
+.dubai-progress-card:after{content:'✦';position:absolute;right:58px;top:28px;font-size:66px;line-height:1;color:rgba(222,185,112,.055);pointer-events:none}
+.dubai-progress-head{display:flex;align-items:center;justify-content:space-between;gap:12px;position:relative;z-index:1}
+.dubai-progress-head>div{display:flex;flex-direction:column;gap:4px}.dubai-progress-kicker{font-size:9px;letter-spacing:1.6px;font-weight:900;color:#d9b66f}.dubai-progress-head b{font-size:18px;color:#fff;letter-spacing:-.3px}.dubai-progress-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:12px;background:rgba(217,182,111,.12);border:1px solid rgba(217,182,111,.25);color:#e7c77f;font-size:18px}
+.dubai-progress-values{display:flex;align-items:baseline;gap:6px;margin-top:17px;position:relative;z-index:1}.dubai-progress-values strong{font-size:clamp(23px,6vw,29px);font-weight:950;letter-spacing:-.8px;color:#f4d99e;font-variant-numeric:tabular-nums}.dubai-progress-values span{font-size:12px;color:rgba(255,255,255,.58);font-weight:700}
+.dubai-progress-track{height:9px;margin-top:12px;border-radius:99px;background:rgba(255,255,255,.09);overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.35);position:relative;z-index:1}.dubai-progress-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#9c7541,#e8c77f 72%,#fff0bd);box-shadow:0 0 14px rgba(226,190,117,.32);transition:width .45s ease}
+.dubai-progress-foot{display:flex;justify-content:space-between;gap:10px;margin-top:9px;position:relative;z-index:1;font-size:11px;color:rgba(255,255,255,.58)}.dubai-progress-foot b{color:#f1d59a;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}.dubai-progress-note{display:block;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08);font-size:10px;line-height:1.45;color:rgba(255,255,255,.48);position:relative;z-index:1}
 
 
 </style>
@@ -7199,6 +7206,15 @@ async function initFarm(){
     let body='';
     if(tycoonTab==='home'){
       const st=await tycoonFetch(`/profile/${encodeURIComponent(userId)}`); const s=st.profile||st.stats||st;
+      let relocationProgress=null;
+      try{
+        const relocationState=await loadDubaiState();
+        if(relocationState && relocationState.city!=='dubai' && Number(relocationState.asset_wealth||0)>15_000_000_000){
+          const current=Math.max(0,Number(relocationState.asset_wealth||0));
+          const target=60_000_000_000;
+          relocationProgress={current,remaining:Math.max(0,target-current),percent:Math.min(100,current/target*100),ready:current>target};
+        }
+      }catch(e){console.warn('[DUBAI] relocation progress unavailable',e)}
       const cards=[
         {tab:'bank',title:'Банк',tag:'КАПИТАЛ',img:TYCOON_HOME_COVER_IMAGES[1],meta:`${number(s.balance||0)} ₽`,sub:'Депозиты и кредиты'},
         {tab:'mining',title:'Майнинг',tag:'PASSIVE',img:TYCOON_HOME_COVER_IMAGES[0],meta:`+${number(s.business_info?.total_per_hour||0)} ₽/ч`,sub:'Пассив'},
@@ -7209,6 +7225,7 @@ async function initFarm(){
       const dubaiWelcome=document.body.classList.contains('dubai-mode');
       body=`<div class="tycoon-shell tycoon-home-v2">
         ${dubaiWelcome?'<div class="dubai-welcome-inline"><span>✦ RESSELL · DUBAI</span><b>Добро пожаловать в Дубай</b><small>Здесь открываются новые бизнесы и недвижимость с более высоким потенциалом заработка. Твои прежние активы сохранены.</small></div>':''}
+        ${!dubaiWelcome&&relocationProgress?`<section class="dubai-progress-card"><div class="dubai-progress-head"><div><span class="dubai-progress-kicker">СЛЕДУЮЩАЯ ЦЕЛЬ</span><b>Переезд в Дубай</b></div><span class="dubai-progress-icon">✦</span></div><div class="dubai-progress-values"><strong>${number(relocationProgress.current)} ₽</strong><span>из 60 млрд ₽</span></div><div class="dubai-progress-track"><i style="width:${relocationProgress.percent.toFixed(2)}%"></i></div><div class="dubai-progress-foot"><span>${relocationProgress.ready?'Цель достигнута':'Осталось накопить'}</span><b>${relocationProgress.ready?'Переезд доступен':number(relocationProgress.remaining)+' ₽'}</b></div><small class="dubai-progress-note">При стоимости активов выше 60 млрд ₽ откроется бесплатный переезд. Твои текущие активы сохранятся.</small></section>`:''}
         <div class="tycoon-home-hero"><div><span class="tycoon-kicker">RESSELL · TYCOON</span><h2>РАЗВИВАЙ<br>КАПИТАЛ</h2><p>Выбирай следующий актив и постепенно собирай свою империю.</p></div><div class="tycoon-home-balance"><small>ОБЩИЙ БАЛАНС</small><b>${number(s.balance||0)} ₽</b></div></div>
         <div class="tycoon-home-grid">${cards.map(c=>`<button class="tycoon-home-card" data-tycoon-tab="${c.tab}"><img src="${c.img}" alt=""><span class="tycoon-home-tag">${c.tag}</span><div class="tycoon-home-overlay"><div><b>${c.title}</b><small>${c.sub}</small></div><strong>${c.meta}</strong></div></button>`).join('')}</div>
       </div>`;
