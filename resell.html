@@ -3054,6 +3054,7 @@ body.dubai-mode .tycoon-label,body.dubai-mode .tycoon-kicker{color:#e5c27b!impor
 </div>
 <div class="hero-orb"></div>
 </section>
+<section id="dubaiProgressMainMount" aria-live="polite" style="display:none;margin:0 16px 16px"></section>
 
 <section class="section reveal">
 <button aria-label="Открыть Avito" class="avito-entry avito-entry-v5 avito-entry-cover" id="avitoBtn" type="button">
@@ -4097,7 +4098,9 @@ body.dubai-mode .tycoon-label,body.dubai-mode .tycoon-kicker{color:#e5c27b!impor
       // Новичковое обучение отключено. Показываем анонс новых авто после входа.
       setTimeout(()=>showUltraVipDropAnnouncement(),420);
     }
-    if(userId) setTimeout(()=>checkDubaiRelocation(),650);
+    if(userId){
+      setTimeout(()=>{renderMainDubaiProgress();checkDubaiRelocation();},650);
+    }
   }
 
   async function runLaunchSequence(){
@@ -7021,6 +7024,21 @@ async function initFarm(){
     const isDubai=dubaiStateCache.city==='dubai';
     document.body.classList.toggle('dubai-mode',isDubai);
     return dubaiStateCache;
+  }
+  async function renderMainDubaiProgress(){
+    const mount=document.getElementById('dubaiProgressMainMount');
+    if(!mount||!userId)return;
+    try{
+      const d=await loadDubaiState();
+      const wealth=Math.max(0,Number(d?.asset_wealth||0));
+      if(!d||d.city==='dubai'||wealth<=15_000_000_000){mount.innerHTML='';mount.style.display='none';return;}
+      const target=60_000_000_000;
+      const remaining=Math.max(0,target-wealth);
+      const percent=Math.min(100,wealth/target*100);
+      const fmt=n=>number(n);
+      mount.innerHTML=`<section class="dubai-progress-card"><div class="dubai-progress-head"><div><span class="dubai-progress-kicker">СЛЕДУЮЩАЯ ЦЕЛЬ</span><b>Переезд в Дубай</b></div><span class="dubai-progress-icon">✦</span></div><div class="dubai-progress-values"><strong>${fmt(wealth)} ₽</strong><span>из 60 млрд ₽</span></div><div class="dubai-progress-track"><i style="width:${percent.toFixed(2)}%"></i></div><div class="dubai-progress-foot"><span>${wealth>target?'Цель достигнута':'Осталось накопить'}</span><b>${wealth>target?'Переезд доступен':fmt(remaining)+' ₽'}</b></div><small class="dubai-progress-note">При стоимости имущества выше 60 млрд ₽ откроется бесплатный переезд. Твои текущие активы сохранятся.</small></section>`;
+      mount.style.display='block';
+    }catch(e){console.warn('[DUBAI] main progress unavailable',e);mount.innerHTML='';mount.style.display='none';}
   }
   async function checkDubaiRelocation(){
     if(!userId)return;
