@@ -7219,6 +7219,7 @@ async function initFarm(){
     })();
     return dubaiBackgroundReadyPromise;
   }
+  function isDubaiCity(value){return String(value??'').trim().toLowerCase().replace(/[ё]/g,'е')==='dubai';}
   async function loadDubaiState(forceRefresh=false){
     if(!userId)return null;
     const cacheFresh=dubaiStateCache&&Date.now()-dubaiStateCacheAt<20000;
@@ -7229,8 +7230,8 @@ async function initFarm(){
       dubaiStateCache=state;
       dubaiStateCacheAt=Date.now();
       const airlineCard=document.querySelector('[data-main-tycoon="airline"]');
-      if(airlineCard){const visible=state?.city==='dubai';airlineCard.hidden=!visible;if(visible){airlineCard.style.removeProperty('display');airlineCard.setAttribute('aria-hidden','false');}else{airlineCard.style.display='none';airlineCard.setAttribute('aria-hidden','true');}}
-      if(state?.city==='dubai'){
+      if(airlineCard){const visible=isDubaiCity(state?.city);airlineCard.hidden=!visible;if(visible){airlineCard.style.removeProperty('display');airlineCard.setAttribute('aria-hidden','false');}else{airlineCard.style.display='none';airlineCard.setAttribute('aria-hidden','true');}}
+      if(isDubaiCity(state?.city)){
         // Start image decode, but never block the UI waiting for it.
         void preloadDubaiBackground();
         document.body.classList.add('dubai-mode');
@@ -7249,7 +7250,7 @@ async function initFarm(){
     try{
       const d=await loadDubaiState();
       const wealth=Math.max(0,Number(d?.asset_wealth||0));
-      if(!d||d.city==='dubai'||wealth<=15_000_000_000){mount.innerHTML='';mount.style.display='none';return;}
+      if(!d||isDubaiCity(d.city)||wealth<=15_000_000_000){mount.innerHTML='';mount.style.display='none';return;}
       const target=60_000_000_000;
       const remaining=Math.max(0,target-wealth);
       const percent=Math.min(100,wealth/target*100);
@@ -7271,7 +7272,7 @@ async function initFarm(){
     if(!userId)return;
     try{
       const d=await loadDubaiState();
-      if(d.city==='dubai'){maybeShowDubaiWelcomeGuide(d);return;}
+      if(isDubaiCity(d.city)){maybeShowDubaiWelcomeGuide(d);return;}
       if(!d.eligible)return;
       openModal('ПЕРЕЕЗД В ДУБАЙ',`<div class="dubai-hub"><div class="dubai-hub-hero"><small>НОВАЯ ГЛАВА RESSELL</small><h2>Ваш следующий уровень — Дубай</h2><p>Стоимость ваших активов превышает 60 млрд ₽. Переезд бесплатный: старые активы сохраняются, но после переезда каталог обычного города сменится дубайским.</p></div><div class="tycoon-stat-grid"><div class="tycoon-stat"><b>${number(d.asset_wealth)} ₽</b><span>СТОИМОСТЬ ИМУЩЕСТВА</span></div><div class="tycoon-stat"><b>0 ₽</b><span>СТОИМОСТЬ ПЕРЕЕЗДА</span></div></div><button class="tycoon-btn primary" id="dubaiMoveConfirm" style="width:100%;padding:15px">ПЕРЕЕХАТЬ БЕСПЛАТНО</button><button class="tycoon-btn" id="dubaiMoveLater" style="width:100%;margin-top:8px">ПОЗЖЕ</button></div>`);
       modalBody?.querySelector('#dubaiMoveConfirm')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='ГОТОВИМ ПЕРЕЕЗД…';try{await tycoonFetch(`/dubai/move/${encodeURIComponent(userId)}`,{method:'POST',body:'{}'});dubaiStateCache=null;dubaiStateCacheAt=0;void preloadDubaiBackground();document.body.classList.add('dubai-mode');showToast('Добро пожаловать в Дубай!');if(modalClose)modalClose.click();await renderTycoon().catch(()=>{});const dubaiState=await loadDubaiState().catch(()=>null);maybeShowDubaiWelcomeGuide(dubaiState);}catch(err){showToast(err.message||'Переезд не выполнен');b.disabled=false;b.textContent='ПЕРЕЕХАТЬ БЕСПЛАТНО'}});
@@ -7323,7 +7324,7 @@ async function initFarm(){
   }
   async function maybeShowDubaiWelcomeGuide(state=null){
     if(!userId||document.getElementById('dubaiWelcomeGuide')?.classList.contains('open'))return;
-    try{const d=state||await loadDubaiState();if(d?.city!=='dubai'||Number(d.intro_seen_at||0)>0)return;setTimeout(()=>openDubaiWelcomeGuide(),900);}catch(e){console.warn('[DUBAI] intro check failed',e);}
+    try{const d=state||await loadDubaiState();if(!isDubaiCity(d?.city)||Number(d.intro_seen_at||0)>0)return;setTimeout(()=>openDubaiWelcomeGuide(),900);}catch(e){console.warn('[DUBAI] intro check failed',e);}
   }
 
   function tycoonTabs(){
@@ -7501,7 +7502,7 @@ async function initFarm(){
       let relocationProgress=null;
       try{
         const relocationState=await loadDubaiState();
-        if(relocationState && relocationState.city!=='dubai' && Number(relocationState.asset_wealth||0)>15_000_000_000){
+        if(relocationState && !isDubaiCity(relocationState.city) && Number(relocationState.asset_wealth||0)>15_000_000_000){
           const current=Math.max(0,Number(relocationState.asset_wealth||0));
           const target=60_000_000_000;
           relocationProgress={current,remaining:Math.max(0,target-current),percent:Math.min(100,current/target*100),ready:current>target};
@@ -7552,7 +7553,7 @@ async function initFarm(){
       const currentImage=currentId==='island'?ISLAND_PROPERTY_IMAGE:(TYCOON_PROPERTY_IMAGES[Math.max(0,Number(d.legacy_house_index??(d.houses||[]).findIndex(x=>x.id===currentId)))] || DORM_ROOM_IMAGE);
       const dubaiOwned=new Set(d.dubai_owned||[]); const dubaiUnavailable=new Set(d.dubai_unavailable||[]);
       body=`<div class="tycoon-shell">
-        ${d.city==='dubai'?'<section class="dubai-welcome-inline"><span>✦ RESSELL · DUBAI</span><b>Добро пожаловать в Дубай</b><small>Премиальная недвижимость, новые возможности и повышенный потенциал дохода. Твоя прежняя недвижимость сохранена.</small></section>':''}
+        ${isDubaiCity(d.city)?'<section class="dubai-welcome-inline"><span>✦ RESSELL · DUBAI</span><b>Добро пожаловать в Дубай</b><small>Премиальная недвижимость, новые возможности и повышенный потенциал дохода. Твоя прежняя недвижимость сохранена.</small></section>':''}
         <div class="tycoon-top" style="overflow:hidden">
           <div class="tycoon-kicker">RESSELL · REAL ESTATE</div>
           <div class="tycoon-balance">Недвижимость</div>
@@ -7571,7 +7572,7 @@ async function initFarm(){
             ${currentId!=='room'?`<div class="tycoon-meta" style="margin-top:12px">Доход начисляется автоматически в общий пассивный баланс.</div>`:''}
           </div>
         </div>
-        <div class="tycoon-section"><div class="tycoon-label">${d.city==='dubai'?'ВАША НЕДВИЖИМОСТЬ И ОБЪЕКТЫ ДУБАЯ':'КАТАЛОГ НЕДВИЖИМОСТИ'}</div><div class="tycoon-meta" style="margin-bottom:10px">${d.city==='dubai'?'Сохранён ваш прежний объект. Остальной каталог заменён дубайской недвижимостью.':'Цены сохранены. При переходе на следующий объект списывается только разница.'}</div><div class="tycoon-grid">${(d.houses||[]).map((h,i)=>{const owned=h.id===currentId||dubaiOwned.has(h.id);const isDubai=String(h.id).startsWith('dubai_')||h.id==='burj_khalifa_apartment';const image=h.id==='dubai_penthouse'?DUBAI_PENTHOUSE_IMAGE:(h.id==='burj_khalifa_apartment'?DUBAI_BURJ_APARTMENT_IMAGE:(isDubai?DUBAI_PIXEL_COVER:(h.id===currentId?currentImage:(h.id==='island'?ISLAND_PROPERTY_IMAGE:(TYCOON_PROPERTY_IMAGES[i]||DORM_ROOM_IMAGE)))));const canBuy=isDubai?!dubaiUnavailable.has(h.id):Number(h.price)>Number(current.purchase_value||0);return `<div class="tycoon-house" data-house-id="${esc(h.id)}"><img class="tycoon-house-img" src="${image}" loading="lazy" alt=""><div class="tycoon-house-copy"><div class="tycoon-house-name">${esc(h.name.replace(/^[^А-ЯA-Za-z]+/,'').trim())}</div><div class="tycoon-house-desc">${esc(h.description||'Актив RESSELL.')}</div><div class="tycoon-house-bottom"><div><div class="tycoon-price">${number(h.price)} ₽</div><div class="tycoon-income">+${number(h.hourly_income||0)} ₽ / ЧАС</div><div class="tycoon-meta">+${number(h.daily_income||0)} ₽ / ДЕНЬ</div></div>${owned?(isDubai?`<button class="tycoon-btn" data-sell-dubai-house="${esc(h.id)}">ПРОДАТЬ</button>`:'<span class="tycoon-current">ВАШ АКТИВ</span>'):(canBuy?`<button class="tycoon-btn primary" data-buy-house="${esc(h.id)}">ПРИОБРЕСТИ</button>`:(isDubai?'<button class="tycoon-btn" disabled>УЖЕ ПОКУПАЛАСЬ</button>':'<button class="tycoon-btn" disabled>НИЖЕ УРОВНЕМ</button>'))}</div></div></div>`}).join('')}</div></div>
+        <div class="tycoon-section"><div class="tycoon-label">${isDubaiCity(d.city)?'ВАША НЕДВИЖИМОСТЬ И ОБЪЕКТЫ ДУБАЯ':'КАТАЛОГ НЕДВИЖИМОСТИ'}</div><div class="tycoon-meta" style="margin-bottom:10px">${isDubaiCity(d.city)?'Сохранён ваш прежний объект. Остальной каталог заменён дубайской недвижимостью.':'Цены сохранены. При переходе на следующий объект списывается только разница.'}</div><div class="tycoon-grid">${(d.houses||[]).map((h,i)=>{const owned=h.id===currentId||dubaiOwned.has(h.id);const isDubai=String(h.id).startsWith('dubai_')||h.id==='burj_khalifa_apartment';const image=h.id==='dubai_penthouse'?DUBAI_PENTHOUSE_IMAGE:(h.id==='burj_khalifa_apartment'?DUBAI_BURJ_APARTMENT_IMAGE:(isDubai?DUBAI_PIXEL_COVER:(h.id===currentId?currentImage:(h.id==='island'?ISLAND_PROPERTY_IMAGE:(TYCOON_PROPERTY_IMAGES[i]||DORM_ROOM_IMAGE)))));const canBuy=isDubai?!dubaiUnavailable.has(h.id):Number(h.price)>Number(current.purchase_value||0);return `<div class="tycoon-house" data-house-id="${esc(h.id)}"><img class="tycoon-house-img" src="${image}" loading="lazy" alt=""><div class="tycoon-house-copy"><div class="tycoon-house-name">${esc(h.name.replace(/^[^А-ЯA-Za-z]+/,'').trim())}</div><div class="tycoon-house-desc">${esc(h.description||'Актив RESSELL.')}</div><div class="tycoon-house-bottom"><div><div class="tycoon-price">${number(h.price)} ₽</div><div class="tycoon-income">+${number(h.hourly_income||0)} ₽ / ЧАС</div><div class="tycoon-meta">+${number(h.daily_income||0)} ₽ / ДЕНЬ</div></div>${owned?(isDubai?`<button class="tycoon-btn" data-sell-dubai-house="${esc(h.id)}">ПРОДАТЬ</button>`:'<span class="tycoon-current">ВАШ АКТИВ</span>'):(canBuy?`<button class="tycoon-btn primary" data-buy-house="${esc(h.id)}">ПРИОБРЕСТИ</button>`:(isDubai?'<button class="tycoon-btn" disabled>УЖЕ ПОКУПАЛАСЬ</button>':'<button class="tycoon-btn" disabled>НИЖЕ УРОВНЕМ</button>'))}</div></div></div>`}).join('')}</div></div>
         ${currentId!=='room'?`<button class="tycoon-btn" id="tycoonSellHouse" style="width:100%;margin-top:4px">ПРОДАТЬ ТЕКУЩУЮ НЕДВИЖИМОСТЬ</button>`:''}
       </div>`;
     } else if(tycoonTab==='cars') {
@@ -7635,7 +7636,7 @@ async function initFarm(){
       }
     } else if(tycoonTab==='airline') {
       const cityState=await loadDubaiState(true);
-      if(cityState?.city!=='dubai'){tycoonTab='taxi';throw new Error('RESELL AIRLINES доступна только игрокам Дубая');}
+      if(!isDubaiCity(cityState?.city)){tycoonTab='taxi';throw new Error('RESELL AIRLINES доступна только игрокам Дубая');}
       const d=await tycoonFetch(`/tycoon/airline/${encodeURIComponent(userId)}?t=${Date.now()}`);
       const fleet=Array.isArray(d.fleet)?d.fleet:[];
       const catalog=Array.isArray(d.catalog)?d.catalog:[];
@@ -9115,7 +9116,7 @@ async function initFarm(){
     Object.entries(map).forEach(([key,src])=>{const img=document.querySelector(`[data-tycoon-cover="${key}"]`);if(img) img.src=src;});
     // Airline visibility is controlled only by the verified Dubai state response.
     const airlineCard=document.querySelector('[data-main-tycoon="airline"]');
-    if(airlineCard && dubaiStateCache?.city==='dubai') airlineCard.style.display='';
+    if(airlineCard && isDubaiCity(dubaiStateCache?.city)) airlineCard.style.display='';
     const balance=Number(profileData?.balance||0);
     const bank=document.querySelector('[data-tycoon-value="bank"]'); if(bank) bank.textContent=number(balance)+' ₽';
     const mining=document.querySelector('[data-tycoon-value="mining"]'); if(mining) mining.textContent='ПАССИВ';
@@ -9123,7 +9124,7 @@ async function initFarm(){
   $$('.main-tycoon-card').forEach(card=>card.addEventListener('click',async()=>{
     const tab=card.dataset.mainTycoon;
     if(!tab) return;
-    if(tab==='airline'){const cityState=await loadDubaiState(true);if(cityState?.city!=='dubai'){card.style.display='none';showToast('Авиаперевозки доступны только игрокам Дубая');return;}}
+    if(tab==='airline'){const cityState=await loadDubaiState(true);if(!isDubaiCity(cityState?.city)){card.style.display='none';showToast('Авиаперевозки доступны только игрокам Дубая');return;}}
     haptic('light');
     tycoonTab=tab;
     openModal(card.querySelector('.main-tycoon-title')?.textContent||'Актив','<div class="loading">Загрузка…</div>');
@@ -9137,11 +9138,11 @@ async function initFarm(){
     const check=async()=>{
       const card=document.querySelector('[data-main-tycoon="airline"]');
       if(!card)return;
-      if(dubaiStateCache?.city==='dubai'){card.style.display='';return;}
+      if(isDubaiCity(dubaiStateCache?.city)){card.style.display='';return;}
       if(!userId){if(attempts++<40)setTimeout(check,500);return;}
       try{
         const state=await loadDubaiState(true);
-        card.style.display=state?.city==='dubai'?'':'none';
+        card.style.display=isDubaiCity(state?.city)?'':'none';
       }catch(error){
         card.style.display='none';
         if(attempts++<8)setTimeout(check,1500);
@@ -9989,7 +9990,7 @@ async function initFarm(){
       const airlineCard=document.querySelector('#mainAssetsSection [data-main-tycoon="airline"]');
       if(airlineCard && userId){
         const airlineCityState=await loadDubaiState(true);
-        if(airlineCityState?.city==='dubai'){
+        if(isDubaiCity(airlineCityState?.city)){
           airlineCard.hidden=false;
           airlineCard.style.removeProperty('display');
           airlineCard.setAttribute('aria-hidden','false');
