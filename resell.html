@@ -7236,7 +7236,7 @@ async function initFarm(){
       if(d.city==='dubai'){maybeShowDubaiWelcomeGuide(d);return;}
       if(!d.eligible)return;
       openModal('ПЕРЕЕЗД В ДУБАЙ',`<div class="dubai-hub"><div class="dubai-hub-hero"><small>НОВАЯ ГЛАВА RESSELL</small><h2>Ваш следующий уровень — Дубай</h2><p>Стоимость ваших активов превышает 60 млрд ₽. Переезд бесплатный: старые активы сохраняются, но после переезда каталог обычного города сменится дубайским.</p></div><div class="tycoon-stat-grid"><div class="tycoon-stat"><b>${number(d.asset_wealth)} ₽</b><span>СТОИМОСТЬ ИМУЩЕСТВА</span></div><div class="tycoon-stat"><b>0 ₽</b><span>СТОИМОСТЬ ПЕРЕЕЗДА</span></div></div><button class="tycoon-btn primary" id="dubaiMoveConfirm" style="width:100%;padding:15px">ПЕРЕЕХАТЬ БЕСПЛАТНО</button><button class="tycoon-btn" id="dubaiMoveLater" style="width:100%;margin-top:8px">ПОЗЖЕ</button></div>`);
-      modalBody?.querySelector('#dubaiMoveConfirm')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='ГОТОВИМ ПЕРЕЕЗД…';try{await tycoonFetch(`/dubai/move/${encodeURIComponent(userId)}`,{method:'POST',body:'{}'});dubaiStateCache=null;dubaiStateCacheAt=0;void preloadDubaiBackground();document.body.classList.add('dubai-mode');showToast('Добро пожаловать в Дубай!');if(modalClose)modalClose.click();await renderTycoon().catch(()=>{});const dubaiState=await loadDubaiState().catch(()=>null);maybeShowDubaiWelcomeGuide(dubaiState);}catch(err){showToast(err.message||'Переезд не выполнен');b.disabled=false;b.textContent='ПЕРЕЕХАТЬ БЕСПЛАТНО'}});
+      modalBody?.querySelector('#dubaiMoveConfirm')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='ГОТОВИМ ПЕРЕЕЗД…';try{await tycoonFetch(`/dubai/move/${encodeURIComponent(userId)}`,{method:'POST',body:'{}'});dubaiStateCache=null;dubaiStateCacheAt=0;void preloadDubaiBackground();document.body.classList.add('dubai-mode');showToast('Добро пожаловать в Дубай!');if(modalClose)modalClose.click();await renderTycoon().catch(()=>{});const dubaiState=await loadDubaiState(true).catch(()=>null);const airlineCard=document.querySelector('[data-main-tycoon="airline"]');if(airlineCard)airlineCard.style.display=dubaiState?.city==='dubai'?'':'none';maybeShowDubaiWelcomeGuide(dubaiState);}catch(err){showToast(err.message||'Переезд не выполнен');b.disabled=false;b.textContent='ПЕРЕЕХАТЬ БЕСПЛАТНО'}});
       modalBody?.querySelector('#dubaiMoveLater')?.addEventListener('click',()=>{if(modalClose)modalClose.click()});
     }catch(e){console.warn('[DUBAI] state unavailable',e)}
   }
@@ -9071,6 +9071,24 @@ async function initFarm(){
     try{ await renderTycoon(); }catch(err){ modalBody.innerHTML=`<div class="tycoon-note">${esc(err.message||'Не удалось загрузить раздел')}</div>`; }
   }));
   initMainTycoonCards();
+  // Resolve the Dubai-only airline card after Telegram identity is ready.
+  // The card starts hidden in initMainTycoonCards; retry state loading to
+  // survive slow profile/session initialization without exposing it to others.
+  async function refreshDubaiAirlineCard(){
+    const card=document.querySelector('[data-main-tycoon="airline"]');
+    if(!card)return;
+    if(!userId){card.style.display='none';return;}
+    try{
+      const state=await loadDubaiState();
+      card.style.display=state?.city==='dubai'?'':'none';
+    }catch(error){
+      card.style.display='none';
+      console.warn('[DUBAI] airline card visibility check failed',error);
+    }
+  }
+  void refreshDubaiAirlineCard();
+  setTimeout(()=>void refreshDubaiAirlineCard(),900);
+  setTimeout(()=>void refreshDubaiAirlineCard(),2600);
   $('#resellCustomBtn')?.addEventListener('click',openResellCustom);
   $('#businessBtn')?.addEventListener('click', openBusiness);
   // IMPORTANT: this handler lives in the main RESSELL scope.
