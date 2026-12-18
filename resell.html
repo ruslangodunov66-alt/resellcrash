@@ -8895,7 +8895,7 @@ async function initFarm(){
         <div class="admin-log-list" id="adminAuditList">${(d.logs||[]).map(renderAdminLog).join('')||'<div class="profile-empty">История пока пустая.</div>'}</div>
         <button class="admin-btn" id="adminBack" style="width:100%;min-height:42px;margin-top:8px">← К СПИСКУ ИГРОКОВ</button>
       </div>`;
-      modalBody.dataset.adminTarget=String(targetId); modalBody.dataset.adminPlayerId=String(p.id||''); modalBody.dataset.adminProfileTgId=String(p.tg_id||targetId); modalBody.dataset.adminBanned=p.is_banned?'1':'0'; modalBody.dataset.adminOnlyMoney='0';
+      modalBody.dataset.adminTarget=String(targetId); modalBody.dataset.adminBanned=p.is_banned?'1':'0'; modalBody.dataset.adminOnlyMoney='0';
     }catch(err){modalBody.innerHTML=`<div class="admin-note">${esc(err.message||'Не удалось загрузить игрока')}</div>`;}
   }
 
@@ -8941,6 +8941,22 @@ async function initFarm(){
   $('#adminBtn')?.addEventListener('click', openAdmin);
   renderFriendsActivity();
   loadFriends();
+
+  // Garage/dealer switch: handle in capture phase so other modal handlers or
+  // nested card listeners cannot swallow the tap (notably in Telegram iOS).
+  modalBody.addEventListener('click', async (e) => {
+    const viewButton=e.target?.closest?.('button[data-car-view]');
+    if(!viewButton || !modalBody.contains(viewButton) || tycoonTab!=='cars') return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const nextView=viewButton.dataset.carView==='garage'?'garage':'dealer';
+    if(carView===nextView) return;
+    carView=nextView;
+    viewButton.disabled=true;
+    try{ await renderTycoon(); }
+    catch(err){ showToast(err?.message||'Не удалось открыть гараж'); viewButton.disabled=false; }
+  }, true);
 
   modalBody.addEventListener('click', async (e) => {
     const customIndex=e.target.closest('[data-custom-index]');
@@ -9280,10 +9296,7 @@ async function initFarm(){
       if(!confirm(`Перепривязать игровой аккаунт?\\n\\nСтарый Telegram ID: ${target}\\nНовый Telegram ID: ${raw}\\n\\nБаланс, имущество, бизнесы, автомобили, достижения и история останутся на прежнем игровом профиле. Новый ID должен быть свободен в ReSell.`))return;
       btn.disabled=true;const oldText=btn.textContent;btn.textContent='ПРИВЯЗКА…';
       try{
-        const playerId=String(modalBody.dataset.adminPlayerId||'').trim();
-        const expectedOldTgId=String(modalBody.dataset.adminProfileTgId||target).trim();
-        if(!/^\d+$/.test(playerId)){showToast('Не удалось определить внутренний ID профиля. Закрой и заново открой карточку игрока.');btn.disabled=false;btn.textContent=oldText;return;}
-        const result=await adminFetch(`/admin/player/${ADMIN_OWNER_ID}/${encodeURIComponent(target)}/change-telegram-id`,{method:'POST',body:JSON.stringify({new_tg_id:raw,player_id:playerId,expected_old_tg_id:expectedOldTgId})});
+        const result=await adminFetch(`/admin/player/${ADMIN_OWNER_ID}/${encodeURIComponent(target)}/change-telegram-id`,{method:'POST',body:JSON.stringify({new_tg_id:raw})});
         showToast(result.message||'Telegram ID успешно изменён');
         await openAdminPlayer(raw);
       }catch(err){showToast(err.message||'Не удалось изменить Telegram ID');btn.disabled=false;btn.textContent=oldText;}
