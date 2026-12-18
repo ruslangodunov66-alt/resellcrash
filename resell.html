@@ -9116,7 +9116,7 @@ async function initFarm(){
     Object.entries(map).forEach(([key,src])=>{const img=document.querySelector(`[data-tycoon-cover="${key}"]`);if(img) img.src=src;});
     // Airline visibility is controlled only by the verified Dubai state response.
     const airlineCard=document.querySelector('[data-main-tycoon="airline"]');
-    if(airlineCard && isDubaiCity(dubaiStateCache?.city)) airlineCard.style.display='';
+    if(airlineCard && isDubaiCity(profileData?.resell_city || dubaiStateCache?.city)){airlineCard.hidden=false;airlineCard.style.removeProperty('display');airlineCard.setAttribute('aria-hidden','false');}
     const balance=Number(profileData?.balance||0);
     const bank=document.querySelector('[data-tycoon-value="bank"]'); if(bank) bank.textContent=number(balance)+' ₽';
     const mining=document.querySelector('[data-tycoon-value="mining"]'); if(mining) mining.textContent='ПАССИВ';
@@ -9138,7 +9138,7 @@ async function initFarm(){
     const check=async()=>{
       const card=document.querySelector('[data-main-tycoon="airline"]');
       if(!card)return;
-      if(isDubaiCity(dubaiStateCache?.city)){card.style.display='';return;}
+      if(isDubaiCity(profileData?.resell_city || dubaiStateCache?.city)){card.hidden=false;card.style.removeProperty('display');card.setAttribute('aria-hidden','false');return;}
       if(!userId){if(attempts++<40)setTimeout(check,500);return;}
       try{
         const state=await loadDubaiState(true);
@@ -9989,8 +9989,11 @@ async function initFarm(){
       await ensureTelegramIdentity(3500);
       const airlineCard=document.querySelector('#mainAssetsSection [data-main-tycoon="airline"]');
       if(airlineCard && userId){
-        const airlineCityState=await loadDubaiState(true);
-        if(isDubaiCity(airlineCityState?.city)){
+        // /profile/{tg_id} is already authenticated and carries resell_city from
+        // the same players row. Do not make card rendering depend on a second
+        // endpoint completing successfully.
+        const profileCity=String(profileData?.resell_city || '').trim().toLowerCase();
+        if(isDubaiCity(profileCity)){
           airlineCard.hidden=false;
           airlineCard.style.removeProperty('display');
           airlineCard.setAttribute('aria-hidden','false');
@@ -9999,6 +10002,9 @@ async function initFarm(){
           airlineCard.style.display='none';
           airlineCard.setAttribute('aria-hidden','true');
         }
+        // Refresh secondary Dubai details in the background; a transient error
+        // must never hide a card already authorized by the signed profile.
+        loadDubaiState(true).catch(error=>console.warn('[AIRLINE] secondary Dubai state refresh failed',error));
       }
     }catch(error){console.warn('[AIRLINE] post-profile visibility sync failed',error);}
     // Legacy RESSELL Custom announcement (2026-09-20) is intentionally not auto-shown anymore.
@@ -11908,7 +11914,7 @@ async function initFarm(){
     /* Asset order follows the RESSELL economy: Taxi → Mining → Auto → Property → Bank. */
     const grid=assets.querySelector('.main-tycoon-grid');
     if(grid){
-      const order=['bank','mining','property','cars','taxi'];
+      const order=['bank','mining','property','cars','taxi','airline'];
       order.forEach(id=>{const card=grid.querySelector('[data-main-tycoon="'+id+'"]');if(card)grid.appendChild(card);});
     }
 
@@ -11957,7 +11963,7 @@ async function initFarm(){
   function fix(){
     const grid=document.querySelector('#resellHomeMoney #mainAssetsSection .main-tycoon-grid');
     if(!grid) return;
-    const order=['bank','mining','property','cars','taxi'];
+    const order=['bank','mining','property','cars','taxi','airline'];
     order.forEach(id=>{
       const card=grid.querySelector('[data-main-tycoon="'+id+'"]');
       if(card) grid.appendChild(card);
@@ -12099,7 +12105,7 @@ html[lang="en"] #resellHomeMoney #mainAssetsSection .main-tycoon-card[data-main-
     const grid=assets.querySelector('.main-tycoon-grid');
     if(flow&&grid){
       if(assets.parentElement!==flow) flow.appendChild(assets);
-      const desired=['bank','mining','property','cars','taxi'];
+      const desired=['bank','mining','property','cars','taxi','airline'];
       const current=Array.from(grid.querySelectorAll(':scope > [data-main-tycoon]')).map(c=>c.getAttribute('data-main-tycoon'));
       if(current.join('|')!==desired.join('|')) desired.forEach(id=>{const c=grid.querySelector('[data-main-tycoon="'+id+'"]');if(c)grid.appendChild(c);});
     }
@@ -16806,7 +16812,7 @@ main.app{overflow-x:hidden!important;overscroll-behavior-x:none!important;touch-
       /* Put the five asset cards in the exact requested visual order. */
       const grid=assets.querySelector('.main-tycoon-grid');
       if(grid){
-        ['bank','mining','property','cars','taxi'].forEach(id=>{
+        ['bank','mining','property','cars','taxi','airline'].forEach(id=>{
           const card=grid.querySelector('[data-main-tycoon="'+id+'"]');
           if(card) grid.appendChild(card);
         });
@@ -16978,7 +16984,7 @@ main.app{overflow-x:hidden!important;overscroll-behavior-x:none!important;touch-
     }
 
     /* Restore the original order and use the same order for RU and EN. */
-    ['bank','mining','property','cars','taxi'].forEach(id=>{
+    ['bank','mining','property','cars','taxi','airline'].forEach(id=>{
       const card=grid.querySelector('[data-main-tycoon="'+id+'"]');
       if(card) grid.appendChild(card);
     });
@@ -23785,6 +23791,13 @@ main.app{padding-top:0!important;padding-block-start:0!important}
   grid-column:1 / -1!important;grid-row:3!important;
   aspect-ratio:auto!important;height:146px!important;min-height:146px!important;max-height:146px!important;
 }
+/* RESELL AIRLINES is a separate full-width row directly below the taxi fleet. */
+#resellHomeMoney #mainAssetsSection .main-tycoon-card[data-main-tycoon="airline"]{
+  grid-column:1 / -1!important;grid-row:4!important;
+  aspect-ratio:auto!important;height:176px!important;min-height:176px!important;max-height:176px!important;
+}
+@media(max-width:390px){#resellHomeMoney #mainAssetsSection .main-tycoon-card[data-main-tycoon="airline"]{height:166px!important;min-height:166px!important;max-height:166px!important}}
+
 #resellHomeMoney #mainAssetsSection .main-tycoon-card>img{
   position:absolute!important;inset:0!important;display:block!important;
   width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;
@@ -23805,7 +23818,7 @@ main.app{padding-top:0!important;padding-block-start:0!important}
 <script id="resell-home-assets-layout-lock-v2-js">
 (function(){
   'use strict';
-  const desired=['bank','mining','property','cars','taxi'];
+  const desired=['bank','mining','property','cars','taxi','airline'];
   function apply(){
     const money=document.getElementById('resellHomeMoney');
     const assets=document.getElementById('mainAssetsSection');
@@ -25048,3 +25061,9 @@ body.dubai-mode #resellMarketBtn .market-hub-bottom-v29 span{
 </body>
 </html>
 
+
+<style id="resell-airline-row-fix-v4">
+#resellHomeMoney #mainAssetsSection .main-tycoon-card[data-main-tycoon="airline"]{grid-column:1/-1!important;grid-row:4!important;height:176px!important;min-height:176px!important;max-height:176px!important;aspect-ratio:auto!important;display:block!important;box-sizing:border-box!important}
+#resellHomeMoney #mainAssetsSection .main-tycoon-card[data-main-tycoon="airline"]>img{width:100%!important;height:100%!important;object-fit:cover!important;object-position:center 55%!important}
+@media(max-width:390px){#resellHomeMoney #mainAssetsSection .main-tycoon-card[data-main-tycoon="airline"]{height:166px!important;min-height:166px!important;max-height:166px!important}}
+</style>
