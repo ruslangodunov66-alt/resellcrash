@@ -8823,6 +8823,9 @@ async function initFarm(){
       const p=d.player||{};
       modalBody.innerHTML=`<div class="admin-profile admin-profile-player">
         <div class="admin-profile-head"><div class="admin-profile-name">${esc(p.nickname||'Без никнейма')}</div><div class="admin-profile-id">${p.is_ai_bot?'AI-ИГРОК · ВНУТРЕННИЙ ID '+Math.abs(Number(p.tg_id||0)):'TG ID: '+p.tg_id} · Магазин: ${esc(p.shop_name||'—')}</div><div class="admin-status ${p.is_banned?'banned':''}">${p.is_banned?'ЗАБЛОКИРОВАН':'АКТИВЕН'} · ⚠ ${p.warning_count||0}</div></div>
+        ${isOwner&&!p.is_ai_bot?`<div class="admin-section-title">Восстановление Telegram-доступа</div>
+        <div class="admin-note">Привяжи к этому игровому профилю новый Telegram ID. Все игровые данные останутся в прежней записи. Новый ID должен быть ещё не зарегистрирован в ReSell.</div>
+        <div class="admin-action-grid" style="margin-top:7px"><input class="admin-input" id="adminNewTelegramId" type="number" inputmode="numeric" min="1" step="1" placeholder="Новый Telegram ID"><button class="admin-btn primary" id="adminChangeTelegramId">ПРИВЯЗАТЬ ID</button></div>`:''}
         <div class="admin-section-title">Тест регистрации</div>
         <div class="admin-note">${p.is_ai_bot?'Для AI-игроков тест регистрации недоступен.':d.registration_test_pending?'Тест уже включён. Регистрационная форма появится при следующем входе игрока.':'Запускает обычную форму регистрации при следующем входе. Игрок останется в этой же записи: баланс, активы, бизнесы, задания и реферальные связи не сбрасываются.'}</div>
         ${p.is_ai_bot?'':'<button class="admin-btn primary" id="adminRegistrationTest" style="width:100%;min-height:42px;margin-top:7px" '+(d.registration_test_pending?'disabled':'')+'>'+(d.registration_test_pending?'ТЕСТ УЖЕ ВКЛЮЧЁН':'ВКЛЮЧИТЬ ТЕСТ РЕГИСТРАЦИИ')+'</button>'}
@@ -9269,6 +9272,20 @@ async function initFarm(){
       try{const result=await adminFetch(`/admin/player/${ADMIN_OWNER_ID}/${target}/asset/remove`,{method:'POST',body:JSON.stringify({asset_type:type,asset_id:assetId})});showToast('Актив забран');await openAdminPlayer(target);requestAnimationFrame(()=>document.getElementById('adminAssetsPanel')?.scrollIntoView({block:'start',behavior:'smooth'}));}catch(err){showToast(err.message||'Не удалось забрать актив');removeAssetBtn.disabled=false;} return;
     }
     const target=modalBody.dataset.adminTarget;
+    if(target && e.target.closest('#adminChangeTelegramId')){
+      const btn=e.target.closest('#adminChangeTelegramId');
+      const raw=String(document.getElementById('adminNewTelegramId')?.value||'').trim();
+      if(!/^\\d{5,20}$/.test(raw)){showToast('Введи корректный числовой Telegram ID');return;}
+      if(raw===String(target)){showToast('Этот Telegram ID уже привязан к аккаунту');return;}
+      if(!confirm(`Перепривязать игровой аккаунт?\\n\\nСтарый Telegram ID: ${target}\\nНовый Telegram ID: ${raw}\\n\\nБаланс, имущество, бизнесы, автомобили, достижения и история останутся на прежнем игровом профиле. Новый ID должен быть свободен в ReSell.`))return;
+      btn.disabled=true;const oldText=btn.textContent;btn.textContent='ПРИВЯЗКА…';
+      try{
+        const result=await adminFetch(`/admin/player/${ADMIN_OWNER_ID}/${encodeURIComponent(target)}/change-telegram-id`,{method:'POST',body:JSON.stringify({new_tg_id:raw})});
+        showToast(result.message||'Telegram ID успешно изменён');
+        await openAdminPlayer(raw);
+      }catch(err){showToast(err.message||'Не удалось изменить Telegram ID');btn.disabled=false;btn.textContent=oldText;}
+      return;
+    }
     if(target && e.target.closest('#adminRegistrationTest')){
       const btn=e.target.closest('#adminRegistrationTest');
       if(!confirm('Включить одноразовый тест регистрации для этого игрока?\n\nПри следующем входе откроется регистрационная форма. После сохранения игрок останется в этом же аккаунте. Баланс, активы, бизнесы, задания и реферальная история не сбрасываются.'))return;
