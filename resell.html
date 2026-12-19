@@ -3106,6 +3106,27 @@ body.dubai-mode .dubai-assets-grid .dubai-asset-property>b{font-size:17px!import
 @media(max-width:390px){.airline-plane-grid{gap:7px}.airline-plane-media{height:86px}.airline-plane-copy{padding:8px}.airline-plane-title{font-size:9px}.airline-action{font-size:6px;padding:0 5px}.airline-hero-copy{max-width:88%;padding:21px 15px}.airline-collect{padding:0 9px;font-size:7px}}
 </style>
 
+<style id="resell-balance-fit-v1">
+/* Keep the complete live balance on one line on narrow Telegram WebApp screens. */
+.balance-top>div{min-width:0!important;width:100%!important;max-width:100%!important}
+.balance-value{
+  display:block!important;
+  width:100%!important;
+  max-width:100%!important;
+  min-width:0!important;
+  white-space:nowrap!important;
+  overflow:visible!important;
+  font-size:var(--balance-fit-size,clamp(22px,10.2vw,49px))!important;
+  letter-spacing:-1.8px!important;
+  line-height:1.04!important;
+  font-variant-numeric:tabular-nums lining-nums!important;
+}
+.balance-value .balance-unit{
+  font-size:.42em!important;
+  letter-spacing:-.4px!important;
+  white-space:nowrap!important;
+}
+</style>
 </head>
 <body class="resell-booting">
 <div aria-hidden="false" id="bootSplash">
@@ -4482,12 +4503,36 @@ body.dubai-mode .dubai-assets-grid .dubai-asset-property>b{font-size:17px!import
     return Number(data?.balance ?? 0);
   }
 
+  function fitBalanceValue(){
+    if(!balanceValue) return;
+    const valueText=balanceValue.dataset.balanceText||'0';
+    const unit=balanceValue.querySelector('.balance-unit');
+    const available=Math.max(120,balanceValue.clientWidth-4);
+    const canvas=fitBalanceValue.canvas||(fitBalanceValue.canvas=document.createElement('canvas'));
+    const ctx=canvas.getContext('2d');
+    ctx.font='900 100px Montserrat, sans-serif';
+    const numericWidth=ctx.measureText(valueText).width;
+    const unitWidth=ctx.measureText('TP').width*.42+8;
+    const letterSpacing=Math.max(0,valueText.length-1)*1.8;
+    const fitted=Math.min(49,Math.max(22,(available/(numericWidth+unitWidth-letterSpacing))*100*.97));
+    balanceValue.style.setProperty('--balance-fit-size',`${fitted.toFixed(2)}px`);
+  }
+
   function setBalance(value){
     const numericBalance = Math.max(0, Number(value) || 0);
-    balanceValue.innerHTML = `${number(numericBalance)} <span class="balance-unit">TP</span>`;
+    const formattedBalance=number(numericBalance);
+    balanceValue.dataset.balanceText=formattedBalance;
+    balanceValue.innerHTML = `${formattedBalance} <span class="balance-unit">TP</span>`;
+    fitBalanceValue();
     const bankCardValue=document.querySelector('[data-tycoon-value="bank"]');
     if(bankCardValue) bankCardValue.textContent=`${number(value)} ₽`;
   }
+
+  if(balanceValue && typeof ResizeObserver!=='undefined'){
+    const balanceResizeObserver=new ResizeObserver(()=>fitBalanceValue());
+    balanceResizeObserver.observe(balanceValue);
+  }
+  if(document.fonts?.ready) document.fonts.ready.then(()=>fitBalanceValue());
 
   // =========================
   // RCOIN (informational balance only)
