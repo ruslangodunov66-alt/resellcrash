@@ -10063,6 +10063,35 @@ async function initFarm(){
       await new Promise(r=>setTimeout(r,280));
     }
     setBootWelcome({identified:Boolean(bootData)});
+    async function showInvestorStatusNotice(attempt=0){
+      try{
+        if(!userId || !bootData || bootData.registration_complete===false || bootData.registration_required===true)return;
+        // Do not cover another launch-time message. Retry briefly after the player
+        // dismisses the existing sheet; the server only marks the notice when fetched.
+        if(modal?.classList.contains('open')){
+          if(attempt<20)setTimeout(()=>showInvestorStatusNotice(attempt+1),1200);
+          return;
+        }
+        const r=await apiFetch(`${API_BASE}/investor/status/${encodeURIComponent(userId)}?t=${Date.now()}`,{cache:'no-store'},2);
+        if(!r.ok)return;
+        const d=await r.json().catch(()=>({}));
+        if(!d?.success || !d.show_notification || Number(d.bonus_percent||0)<=0)return;
+        const money=n=>new Intl.NumberFormat('ru-RU').format(Math.max(0,Number(n)||0));
+        const percent=Math.max(0,Number(d.bonus_percent)||0);
+        openModal('Новый статус RESSELL',`<div class="investor-status-pop">
+          <div class="investor-status-emblem"><span>✦</span><i>R</i></div>
+          <div class="investor-status-kicker">RESSELL · INVESTOR PROGRAM</div>
+          <div class="investor-status-title">ТЫ — ИНВЕСТОР</div>
+          <p class="investor-status-copy">Твои вложения в улучшения не прошли незамеченными. RESSELL присваивает тебе постоянный статус инвестора.</p>
+          <div class="investor-status-bonus"><small>ПОСТОЯННЫЙ БОНУС К ПАССИВНОМУ ДОХОДУ</small><strong>+${percent}%</strong><span>К доходу от бизнеса, недвижимости, транспорта и других пассивных источников.</span></div>
+          <div class="investor-status-invested"><span>Всего вложено в улучшения</span><b>${money(d.spent)} ₽</b></div>
+          <div class="investor-status-foot">Чем больше твои инвестиции в улучшения, тем выше статус и бонус. Текущий бонус уже активирован.</div>
+          <button type="button" class="investor-status-accept" id="investorStatusAccept">ПРИНЯТЬ СТАТУС</button>
+        </div>`);
+        document.getElementById('investorStatusAccept')?.addEventListener('click',closeModal,{once:true});
+      }catch(error){console.warn('[INVESTOR] status notice failed',error);}
+    }
+
     async function showPersonalAdminMessage(){
       try{
         if(!userId)return;
@@ -10094,6 +10123,7 @@ async function initFarm(){
     if(firstRun) registrationRequired=false;
     await finishLaunch({firstRun});
     if(userId && profileData && profileData.registration_complete!==false && profileData.registration_required!==true){
+      setTimeout(()=>showInvestorStatusNotice().catch(()=>{}),1400);
       // Removed legacy event announcement; do not surface Vice City in the client.
       // FUN EXTRA is not launched automatically on app entry; it must not interrupt registration or first launch.
     }
@@ -25136,6 +25166,16 @@ body:not(.dubai-mode) #resellHomeMoney #mainAssetsSection .main-tycoon-card[data
 }
 </style>
 
+
+<style id="resell-investor-status-notice-v1">
+.investor-status-pop{position:relative;overflow:hidden;padding:18px 16px 15px;border:1px solid rgba(183,255,106,.28);border-radius:22px;background:radial-gradient(ellipse at 50% -8%,rgba(183,255,106,.19),transparent 48%),linear-gradient(155deg,#14251d 0%,#0b1518 56%,#080d13 100%);color:#eff9e9;text-align:center;box-shadow:0 20px 55px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.07)}
+.investor-status-pop:before{content:"";position:absolute;inset:8px;border:1px solid rgba(183,255,106,.09);border-radius:16px;pointer-events:none}
+.investor-status-emblem{position:relative;width:72px;height:72px;margin:2px auto 11px;display:grid;place-items:center;border-radius:22px;background:linear-gradient(145deg,rgba(183,255,106,.18),rgba(183,255,106,.035));border:1px solid rgba(183,255,106,.4);box-shadow:0 0 30px rgba(183,255,106,.13),inset 0 1px 0 rgba(255,255,255,.12)}
+.investor-status-emblem i{font:1000 35px/1 Montserrat,sans-serif;color:#d4ffad;text-shadow:0 0 18px rgba(183,255,106,.35);font-style:normal}.investor-status-emblem span{position:absolute;right:7px;top:5px;color:#e8ffca;font-size:15px;text-shadow:0 0 10px #b7ff6a}
+.investor-status-kicker{position:relative;color:#9bb98c;font:900 8px/1.3 Montserrat,sans-serif;letter-spacing:2px}.investor-status-title{position:relative;margin-top:8px;color:#f2ffe9;font:1000 clamp(22px,6vw,29px)/1.08 Montserrat,sans-serif;letter-spacing:-.7px}.investor-status-copy{position:relative;margin:10px auto 14px;max-width:390px;color:#aab8a7;font:700 11px/1.5 Nunito,sans-serif}
+.investor-status-bonus{position:relative;display:grid;gap:5px;padding:13px 10px;border:1px solid rgba(183,255,106,.22);border-radius:15px;background:linear-gradient(135deg,rgba(183,255,106,.105),rgba(183,255,106,.035));}.investor-status-bonus small{color:#9db98b;font:900 7px/1.35 Montserrat,sans-serif;letter-spacing:1px}.investor-status-bonus strong{color:#b7ff6a;font:1000 40px/1 Montserrat,sans-serif;text-shadow:0 0 18px rgba(183,255,106,.18)}.investor-status-bonus span{color:#9aa99a;font:700 9px/1.4 Nunito,sans-serif}
+.investor-status-invested{position:relative;display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:9px;padding:10px 11px;border:1px solid rgba(255,255,255,.08);border-radius:12px;background:rgba(255,255,255,.035);text-align:left}.investor-status-invested span{color:#91a08e;font:800 9px/1.3 Nunito,sans-serif}.investor-status-invested b{color:#e5f4dd;font:950 10px/1.2 Montserrat,sans-serif;text-align:right}.investor-status-foot{position:relative;margin:11px 2px 12px;color:#819081;font:700 9px/1.45 Nunito,sans-serif}.investor-status-accept{position:relative;width:100%;min-height:44px;border:0;border-radius:12px;background:linear-gradient(110deg,#b7ff6a,#e0ffb8);color:#101a0d;font:1000 10px/1 Montserrat,sans-serif;letter-spacing:.7px;box-shadow:0 8px 22px rgba(183,255,106,.16)}
+</style>
 </body>
 </html>
 
