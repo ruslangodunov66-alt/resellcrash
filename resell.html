@@ -10156,6 +10156,20 @@ async function initFarm(){
     }catch(_){}
     const dataPromise=loadProfile().then(async(data)=>{
       bootData=data;
+      // City selection is strictly post-profile and never part of authentication.
+      // If the app already opened in recovery shell, apply the real city when it arrives.
+      try{
+        if(data && !data.temporary_profile_recovery){
+          const isDubai=isDubaiCity(data.resell_city);
+          document.body.classList.toggle('dubai-mode',isDubai);
+          const airlineCard=document.querySelector('#mainAssetsSection [data-main-tycoon="airline"]');
+          if(airlineCard){airlineCard.hidden=!isDubai;airlineCard.style.display=isDubai?'':'none';airlineCard.setAttribute('aria-hidden',isDubai?'false':'true');}
+          if(isDubai) void preloadDubaiBackground();
+          if(launchSequenceActive){
+            setTimeout(()=>{void refreshDubaiProgressAfterBoot().catch(()=>{});if(!isDubai)void checkDubaiRelocation().catch(()=>{});},700);
+          }
+        }
+      }catch(cityApplyError){console.warn('[DUBAI] deferred city apply skipped:',cityApplyError);}
       try{setBootWelcome({identified:true});}catch(_){ }
       if(data?.registration_complete===false || data?.registration_required===true) return data;
       try{bindEngagement();}catch(_){ }
@@ -10172,29 +10186,18 @@ async function initFarm(){
       if(state) state.textContent=error?.message || 'НЕ УДАЛОСЬ ЗАГРУЗИТЬ ПРОФИЛЬ';
       return null;
     });
-    // Keep a short, intentional account-discovery stage before the existing launch sequence.
+    // Do not let the heavy profile snapshot hold the whole Mini App behind 28%.
+    // Open a read-only recovery shell after a short grace period for any Telegram-authenticated
+    // player. This shell contains no invented assets or city and never grants server permissions.
     await new Promise(r=>setTimeout(r,520));
-    // A slow profile/secondary database read must not leave Dubai players or admins
-    // trapped behind the splash. The request keeps running and updates the UI when ready.
-    await Promise.race([dataPromise,new Promise(resolve=>setTimeout(()=>resolve(null),28000))]);
+    await Promise.race([dataPromise,new Promise(resolve=>setTimeout(()=>resolve(null),9000))]);
 
-    // Admin-only recovery: never fabricate a game profile or city for regular players.
-    // The server still validates the signed Telegram/RESSELL session and admin role.
     if(!bootData && userId){
-      try{
-        await Promise.race([
-          probeAdminAccess(userId),
-          new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin probe timeout')),6500))
-        ]);
-      }catch(_){}
-      if(isAdmin){
-        console.warn('[BOOT] Admin recovery mode: profile load bypassed; city detection is deferred.');
-        profileData=profileData||{tg_id:Number(userId),balance:0,registration_complete:true,registration_required:false,temporary_profile_recovery:true};
-        profileData.temporary_profile_recovery=true;
-        bootData=profileData;
-        try{setBalance(primaryBalance(bootData));}catch(_){}
-        setBootState('АДМИН-ДОСТУП · ПРОФИЛЬ ВРЕМЕННО ПРОПУЩЕН',94);
-      }
+      console.warn('[BOOT] Profile is slow; opening temporary shell while the real request continues.');
+      profileData={tg_id:Number(userId),balance:0,registration_complete:true,registration_required:false,temporary_profile_recovery:true};
+      bootData=profileData;
+      try{setBalance(0);}catch(_){}
+      setBootState('ПОДКЛЮЧАЕМ RESSELL · СИНХРОНИЗАЦИЯ ПРОФИЛЯ',94);
     }
 
     // Dubai state is read only after the real profile is available; it never gates login.
