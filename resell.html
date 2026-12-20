@@ -4840,10 +4840,29 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
   function savePendingResellAuth(item){
     try{localStorage.setItem(RESELL_AUTH_PENDING_KEY,JSON.stringify(item));}catch(_){}
   }
+
+  // Every authentication bootstrap request has its OWN abort deadline.
+  // apiFetch's gameplay timeout cannot cancel a nested fetch used to mint a
+  // RESSELL session; without this guard a stalled auth endpoint leaves the
+  // launch screen on "Определяем аккаунт" forever.
+  async function fetchAuthBootstrap(url, options={}, timeoutMs=9000){
+    const controller=new AbortController();
+    const bounded=Math.max(1500,Math.min(12000,Number(timeoutMs)||9000));
+    const timer=window.setTimeout(()=>controller.abort(),bounded);
+    try{
+      return await fetch(url,{cache:'no-store',...options,signal:controller.signal});
+    }catch(error){
+      if(error?.name==='AbortError'){
+        throw Object.assign(new Error('Сервер авторизации не ответил вовремя. Повтори загрузку.'),{status:408,authBootstrap:true,code:'AUTH_BOOTSTRAP_TIMEOUT'});
+      }
+      throw error;
+    }finally{window.clearTimeout(timer);}
+  }
+
   async function bootstrapViaTelegramChallenge(wanted){
     let pending=readPendingResellAuth();
     if(!pending){
-      const cr=await fetch(`${API_BASE}/auth/resell/challenge`,{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
+      const cr=await fetchAuthBootstrap(`${API_BASE}/auth/resell/challenge`,{method:'GET',headers:{'Accept':'application/json'}},9000);
       const cd=await cr.json().catch(()=>({}));
       if(!cr.ok||!cd?.success||!cd?.nonce||!cd?.browser_key||!cd?.bot_url){
         throw Object.assign(new Error('Не удалось создать безопасный запрос входа в Telegram'),{status:cr.status||401,authBootstrap:true});
@@ -4898,7 +4917,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     const deadline=Math.min(Number(pending.expires_at)||Date.now(),Date.now()+90000);
     while(Date.now()<deadline){
       const pollUrl=`${API_BASE}/auth/resell/poll/${encodeURIComponent(pending.nonce)}?browser_key=${encodeURIComponent(pending.browser_key)}`;
-      const pr=await fetch(pollUrl,{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
+      const pr=await fetchAuthBootstrap(pollUrl,{method:'GET',headers:{'Accept':'application/json'}},7000);
       const pd=await pr.json().catch(()=>({}));
       if(pr.ok&&pd?.success&&pd.status==='ready'&&pd.session){
         const token=String(pd.session),uid=resellSessionUserId(token),returnedUid=String(pd.tg_id||'');
@@ -4939,7 +4958,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     }
     resellAuthBootstrapPromise=(async()=>{
       try{
-        const r=await fetch(`${API_BASE}/auth/resell/session`,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','Accept':'application/json','X-Telegram-Init-Data':raw,'Authorization':'tma '+raw},body:'{}'});
+        const r=await fetchAuthBootstrap(`${API_BASE}/auth/resell/session`,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Telegram-Init-Data':raw,'Authorization':'tma '+raw},body:'{}'},9000);
         const d=await r.json().catch(()=>({}));
         if(r.ok&&d?.success&&d?.session){
           const token=String(d.session),uid=resellSessionUserId(token);
@@ -5146,7 +5165,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
       invalidateStaleTelegramCache();
       await ensureTelegramIdentity(1400);
     }catch(_){}
-    if(!userId){ setBalance(0); setProgress(0); statusText.textContent='Открой проект через Telegram'; return null; }
+    if(!userId){ if(launchSequenceActive) setBootState('TELEGRAM НЕ ПЕРЕДАЛ ID',10); setBalance(0); setProgress(0); statusText.textContent='Открой проект через Telegram'; return null; }
     statusText.textContent='Синхронизация…';
     let lastError=null;
     // Dubai profiles perform an additional passive-income snapshot. Give the
@@ -5154,7 +5173,8 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     // busy/5xx response instead of silently abandoning the player's profile.
     for(let attempt=0;attempt<2;attempt++){
       try{
-        const resp=await apiFetch(`${API_BASE}/profile/${encodeURIComponent(userId)}?t=${Date.now()}`,{method:'GET',timeoutMs:35000},1);
+        if(launchSequenceActive) setBootState('ПОЛУЧАЕМ ДАННЫЕ АККАУНТА',28);
+        const resp=await apiFetch(`${API_BASE}/profile/${encodeURIComponent(userId)}?t=${Date.now()}`,{method:'GET',timeoutMs:20000},1);
         const data=await resp.json(); profileData=data; window.__resellProfileData=data; __lastServerStateTs=Number(data.server_state_ts||0); try{updateStarterGoalsCard();}catch(_){} try{window.renderRewardAd?.();}catch(_){} try{window.__resellUpdateNavIndicators?.();}catch(_){} try{window.updateQuestNotice?.();}catch(_){}
         if(data.registration_complete===false||data.registration_complete===0||data.registration_required===true){setBalance(primaryBalance(data));setProgress(0);statusText.textContent=data.registration_test?'Тест регистрации':'Требуется регистрация';if(!registrationRequired && !launchSequenceActive)openRegistration(Boolean(data.registration_test));return data;}
         setBalance(primaryBalance(data)); epochData=data.epoch||null; setProgress(Number(data.epoch_progress??epochData?.progress??0)); rcoinData=data.rcoin||null; renderRcoin(); statusText.textContent='Баланс синхронизирован'; $('.status-dot').style.background='var(--success)'; try{if(data.engagement){engagementData=data.engagement;renderEngagement();}}catch(_){ } /* Secondary widgets warm in background; they must never hold the launch screen open. */ void loadEngagement().catch(()=>{}); void loadRcoinStatus().catch(()=>{}); return data;
@@ -5165,6 +5185,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     const authFailed=Number(lastError?.status||0)===401 || /telegram_auth|auth_mismatch|unauthorized|недействительн/i.test(String(lastError?.message||''));
     if(authFailed) launchAuthFailed=true;
     statusText.textContent=authFailed?'ОШИБКА АВТОРИЗАЦИИ':'Сервер временно недоступен';
+    if(launchSequenceActive) setBootState(authFailed?'ОШИБКА АВТОРИЗАЦИИ':'СЕРВЕР НЕ ОТВЕТИЛ · ПОВТОРИТЕ ВХОД',100);
     $('.status-dot').style.background='#777';
     if(!authFailed) showToast('Сервер RESSELL временно не отвечает. Попробуй обновить через несколько секунд.');
     return null;
@@ -10113,7 +10134,7 @@ async function initFarm(){
 
     bootData=null;
     setBootWelcome({identified:false});
-    setBootState('ОПРЕДЕЛЯЕМ ВАШ АККАУНТ',6);
+    setBootState('ПОДКЛЮЧАЕМ TELEGRAM',5);
     // Wait for Telegram initData BEFORE the first profile request.
     // The profile endpoint may be readable without auth, while Tycoon/Admin are protected.
     // This ordering keeps one canonical Telegram identity for the whole Mini App session.
@@ -10121,6 +10142,7 @@ async function initFarm(){
       invalidateStaleTelegramCache();
       const bootInit=await waitForTelegramInitData(5000);
       syncTelegramUserId();
+      setBootState(userId?'ЗАГРУЖАЕМ ПРОФИЛЬ':'ЖДЁМ ПОДТВЕРЖДЕНИЕ TELEGRAM',userId?18:9);
       // Do not race a background session mint against the first profile request. apiFetch owns the single awaited bootstrap.
       // Admin controls are optional UI. Probe in the background so a slow
       // admin endpoint can never hold the main RESSELL boot splash open.
@@ -10148,7 +10170,7 @@ async function initFarm(){
     await new Promise(r=>setTimeout(r,520));
     // A slow profile/secondary database read must not leave Dubai players or admins
     // trapped behind the splash. The request keeps running and updates the UI when ready.
-    await Promise.race([dataPromise,new Promise(resolve=>setTimeout(()=>resolve(null),75000))]);
+    await Promise.race([dataPromise,new Promise(resolve=>setTimeout(()=>resolve(null),28000))]);
     // Authoritative post-profile visibility sync: run only after Telegram identity
     // and profile bootstrap, so the early card initializer cannot leave it hidden.
     try{
