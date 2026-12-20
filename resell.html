@@ -4306,7 +4306,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
       setTimeout(()=>showUltraVipDropAnnouncement(),420);
     }
     if(userId && !profileData?.admin_recovery_mode){
-      setTimeout(()=>{refreshDubaiProgressAfterBoot();checkDubaiRelocation();},650);
+      /* TEMP SINGLE-MODE: Dubai progress/relocation checks disabled. */
     }
   }
 
@@ -5175,7 +5175,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
       try{
         if(launchSequenceActive) setBootState('ПОЛУЧАЕМ ДАННЫЕ АККАУНТА',28);
         const resp=await apiFetch(`${API_BASE}/profile/${encodeURIComponent(userId)}?t=${Date.now()}`,{method:'GET',timeoutMs:20000},1);
-        const data=await resp.json(); profileData=data; window.__resellProfileData=data; __lastServerStateTs=Number(data.server_state_ts||0); try{updateStarterGoalsCard();}catch(_){} try{window.renderRewardAd?.();}catch(_){} try{window.__resellUpdateNavIndicators?.();}catch(_){} try{window.updateQuestNotice?.();}catch(_){}
+        const data=await resp.json(); if(data&&typeof data==='object') data.resell_city='ordinary'; profileData=data; window.__resellProfileData=data; __lastServerStateTs=Number(data.server_state_ts||0); try{updateStarterGoalsCard();}catch(_){} try{window.renderRewardAd?.();}catch(_){} try{window.__resellUpdateNavIndicators?.();}catch(_){} try{window.updateQuestNotice?.();}catch(_){}
         if(data.registration_complete===false||data.registration_complete===0||data.registration_required===true){setBalance(primaryBalance(data));setProgress(0);statusText.textContent=data.registration_test?'Тест регистрации':'Требуется регистрация';if(!registrationRequired && !launchSequenceActive)openRegistration(Boolean(data.registration_test));return data;}
         setBalance(primaryBalance(data)); epochData=data.epoch||null; setProgress(Number(data.epoch_progress??epochData?.progress??0)); rcoinData=data.rcoin||null; renderRcoin(); statusText.textContent='Баланс синхронизирован'; $('.status-dot').style.background='var(--success)'; try{if(data.engagement){engagementData=data.engagement;renderEngagement();}}catch(_){ } /* Secondary widgets warm in background; they must never hold the launch screen open. */ void loadEngagement().catch(()=>{}); void loadRcoinStatus().catch(()=>{}); return data;
       }catch(e){lastError=e;if(attempt<1)await new Promise(r=>setTimeout(r,700));}
@@ -7354,8 +7354,10 @@ async function initFarm(){
     })();
     return dubaiBackgroundReadyPromise;
   }
-  function isDubaiCity(value){return String(value??'').trim().toLowerCase().replace(/[ё]/g,'е')==='dubai';}
+  function isDubaiCity(value){return false;} // TEMP: Dubai/city split disabled; rebuild later from a clean baseline.
   async function loadDubaiState(forceRefresh=false){
+    // TEMP SINGLE-MODE: do not detect city, call /dubai/state or trigger relocation.
+    return {success:true,city:'ordinary',asset_wealth:0,eligible:false,intro_seen_at:1,properties:[],businesses:[]};
     if(!userId)return null;
     const cacheFresh=dubaiStateCache&&Date.now()-dubaiStateCacheAt<20000;
     if(!forceRefresh&&cacheFresh)return dubaiStateCache;
@@ -9289,8 +9291,7 @@ async function initFarm(){
       renderDubaiMainActivityCards();
       mainAssetsAppliedCity=cityKey;
     }
-    if(city) document.body.classList.add('dubai-mode');
-    else document.body.classList.remove('dubai-mode');
+    document.body.classList.remove('dubai-mode');
     const map=RESSELL_ACTIVITY_CARD_IMAGES;
     Object.entries(map).forEach(([key,src])=>{const img=document.querySelector(`#mainAssetsSection [data-tycoon-cover="${key}"]`);if(img){img.src=src;img.removeAttribute('srcset');}});
     const airlineCard=mainAssetsGrid?.querySelector('[data-main-tycoon="airline"]');
@@ -10133,6 +10134,7 @@ async function initFarm(){
   }
 
     bootData=null;
+    document.body.classList.remove('dubai-mode');
     setBootWelcome({identified:false});
     setBootState('ПОДКЛЮЧАЕМ TELEGRAM',5);
     // Wait for Telegram initData BEFORE the first profile request.
@@ -10182,46 +10184,20 @@ async function initFarm(){
     // This does NOT create a guest account, grant admin rights, or bypass the
     // signed Telegram/RESSELL session checks on the server.
     if(!bootData && userId){
-      try{
-        await Promise.race([
-          probeAdminAccess(userId),
-          new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin probe timeout')),6500))
-        ]);
-      }catch(_){}
-      if(isAdmin){
-        console.warn('[BOOT] Admin recovery mode: profile load bypassed; admin tools remain server-authenticated.');
-        profileData=profileData||{tg_id:Number(userId),balance:0,registration_complete:true,registration_required:false,admin_recovery_mode:true};
-        bootData=profileData;
-        try{setBalance(primaryBalance(bootData));}catch(_){}
-        setBootState('АДМИН-ДОСТУП · ПРОФИЛЬ ВРЕМЕННО ПРОПУЩЕН',94);
-      }
+      // TEMP RECOVERY: let the authenticated Telegram user open the ordinary RESSELL shell
+      // while the heavy profile endpoint is unavailable. This is NOT a guest login and
+      // does not grant admin rights; every protected server endpoint still validates
+      // the signed RESSELL session. The real profile request continues in background.
+      console.warn('[BOOT] Temporary single-mode recovery: profile load bypassed; server data remains protected.');
+      profileData=profileData||{tg_id:Number(userId),resell_city:'ordinary',balance:0,registration_complete:true,registration_required:false,temporary_profile_recovery:true};
+      profileData.resell_city='ordinary';
+      bootData=profileData;
+      try{setBalance(primaryBalance(bootData));}catch(_){}
+      setBootState('RESSELL · ВРЕМЕННЫЙ РЕЖИМ ЗАПУСКА',94);
+      void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
     }
 
-    // Authoritative post-profile visibility sync: run only after Telegram identity
-    // and profile bootstrap, so the early card initializer cannot leave it hidden.
-    try{
-      // Resolve the signed Telegram identity before requesting the Dubai state.
-      // apiFetch also rewrites the /dubai/state/{tg_id} path to this canonical ID.
-      await ensureTelegramIdentity(3500);
-      const airlineCard=document.querySelector('#mainAssetsSection [data-main-tycoon="airline"]');
-      if(airlineCard && userId){
-        // /profile/{tg_id} is already authenticated and carries resell_city from
-        // the same players row. Do not make card rendering depend on a second
-        // endpoint completing successfully.
-        const profileCity=String(profileData?.resell_city || '').trim().toLowerCase();
-        if(isDubaiCity(profileCity)){
-          airlineCard.hidden=false;
-          airlineCard.style.removeProperty('display');
-          airlineCard.setAttribute('aria-hidden','false');
-        }else{
-          airlineCard.hidden=true;
-          airlineCard.style.display='none';
-          airlineCard.setAttribute('aria-hidden','true');
-        }
-        // Secondary Dubai details are loaded lazily when a Dubai-only screen opens.
-        // Home card rendering must not depend on a second request.
-      }
-    }catch(error){console.warn('[AIRLINE] post-profile visibility sync failed',error);}
+    // TEMP SINGLE-MODE: Dubai visibility sync is disabled.
     // Legacy RESSELL Custom announcement (2026-09-20) is intentionally not auto-shown anymore.
     try{localStorage.setItem('resell_custom_update_seen_2026_09_20_v2','1');}catch(_){}
     // By this point Telegram identity/profile bootstrap is complete. Re-read the
