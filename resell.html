@@ -4330,11 +4330,10 @@ body:not(.resell-booting){touch-action:pan-y}
 
     // Defer all optional work until the browser has had a chance to paint the
     // actual RESSELL screen. Keep the authoritative city value from profileData.
+    // Apply the lightweight city flag immediately after launch; defer only visual assets.
+    try{applyResellCityMode(profileData?.resell_city);}catch(cityError){console.warn('[DUBAI] post-launch city apply skipped',cityError);}
     requestAnimationFrame(()=>{
-      window.setTimeout(()=>{
-        try{applyResellCityMode(profileData?.resell_city);}catch(cityError){console.warn('[DUBAI] post-launch city apply skipped',cityError);}
-        if(userId) void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
-      },80);
+      if(userId) void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
     });
 
     // Registration is allowed ONLY after a successful authenticated profile
@@ -7391,7 +7390,7 @@ async function initFarm(){
     })();
     return dubaiBackgroundReadyPromise;
   }
-  function isDubaiCity(value){return String(value??'').trim().toLowerCase().replace(/[ё]/g,'е')==='dubai';}
+  function isDubaiCity(value){const v=String(value??'').trim().toLowerCase().replace(/[ё]/g,'е').replace(/[\s_-]+/g,'');return ['dubai','дубай','dxb','uae','emirates'].includes(v);}
   async function loadDubaiState(forceRefresh=false){
     if(!userId) return null;
     const cacheFresh=dubaiStateCache && Date.now()-dubaiStateCacheAt<20000;
@@ -7461,6 +7460,11 @@ async function initFarm(){
     const changed=resellCityModeApplied!==cityKey;
     resellCityModeApplied=cityKey;
     document.body.classList.toggle('dubai-mode',cityKey==='dubai');
+    document.documentElement.dataset.resellCity=cityKey;
+    document.documentElement.style.overflowY='auto';
+    document.body.style.overflowY='auto';
+    document.body.style.touchAction='pan-y';
+    document.querySelectorAll('.nav,.nav-item,.app button,.app [role=button]').forEach(el=>{el.style.pointerEvents='auto';});
     if(changed){
       try{initMainTycoonCards();}
       catch(error){console.warn('[CITY] main cards update skipped:',error?.message||error);}
@@ -25832,6 +25836,16 @@ body.dubai-mode .avito-entry-cover {
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)releaseReadyScreen();},{passive:true});
   window.setTimeout(releaseReadyScreen,1500);
 })();
+</script>
+<style id="resell-final-interaction-recovery-v1">
+html,body{overscroll-behavior-y:auto!important;-webkit-overflow-scrolling:touch!important}
+body:not(.resell-booting){overflow-y:auto!important;touch-action:pan-y!important}
+body:not(.resell-booting) #bootSplash.is-done{display:none!important;visibility:hidden!important;opacity:0!important;pointer-events:none!important}
+body:not(.resell-booting) .app,body:not(.resell-booting) .nav{pointer-events:auto!important}
+body:not(.resell-booting) .nav{z-index:100!important}
+</style>
+<script id="resell-final-interaction-recovery-v1-js">
+(function(){function recover(){if(document.body.classList.contains('resell-booting'))return;const s=document.getElementById('bootSplash');if(s&&s.classList.contains('is-done')){s.style.display='none';s.style.pointerEvents='none';}document.documentElement.style.overflowY='auto';document.body.style.overflowY='auto';document.body.style.touchAction='pan-y';document.querySelectorAll('.nav,.nav-item').forEach(e=>e.style.pointerEvents='auto');}document.addEventListener('DOMContentLoaded',()=>setTimeout(recover,1200));window.addEventListener('pageshow',()=>setTimeout(recover,250));document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(recover,250);});})();
 </script>
 </body>
 </html>
