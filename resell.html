@@ -4311,7 +4311,9 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     // actual RESSELL screen. Keep the authoritative city value from profileData.
     requestAnimationFrame(()=>{
       window.setTimeout(()=>{
-        try{applyResellCityMode(profileData?.resell_city);}catch(cityError){console.warn('[DUBAI] post-launch city apply skipped',cityError);}
+        // Independent, non-blocking city lookup starts only after the home screen
+        // has had a chance to paint. Admin probing remains independent as well.
+        void loadAndApplyPlayerCityMode().catch(error=>console.warn('[CITY] lookup failed:',error));
         if(userId) void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
       },80);
     });
@@ -5191,7 +5193,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
       try{
         if(launchSequenceActive && !silent) setBootState('ПОЛУЧАЕМ ДАННЫЕ АККАУНТА',28);
         const resp=await apiFetch(`${API_BASE}/profile/${encodeURIComponent(userId)}?t=${Date.now()}`,{method:'GET',timeoutMs:20000},1);
-        const data=await resp.json(); profileData=data; window.__resellProfileData=data; __lastServerStateTs=Number(data.server_state_ts||0); try{updateStarterGoalsCard();}catch(_){} try{window.renderRewardAd?.();}catch(_){} try{window.__resellUpdateNavIndicators?.();}catch(_){} try{window.updateQuestNotice?.();}catch(_){}
+        const data=await resp.json(); profileData=data; window.profileData=data; window.__resellProfileData=data; __lastServerStateTs=Number(data.server_state_ts||0); try{updateStarterGoalsCard();}catch(_){} try{window.renderRewardAd?.();}catch(_){} try{window.__resellUpdateNavIndicators?.();}catch(_){} try{window.updateQuestNotice?.();}catch(_){}
         if(data.registration_complete===false||data.registration_complete===0||data.registration_required===true){setBalance(primaryBalance(data));setProgress(0);statusText.textContent=data.registration_test?'Тест регистрации':'Требуется регистрация';if(!registrationRequired && !launchSequenceActive)openRegistration(Boolean(data.registration_test));return data;}
         setBalance(primaryBalance(data)); epochData=data.epoch||null; setProgress(Number(data.epoch_progress??epochData?.progress??0)); rcoinData=data.rcoin||null; renderRcoin(); statusText.textContent='Баланс синхронизирован'; $('.status-dot').style.background='var(--success)'; try{if(data.engagement){engagementData=data.engagement;renderEngagement();}}catch(_){ } /* Secondary widgets warm in background; they must never hold the launch screen open. */ void loadEngagement().catch(()=>{}); void loadRcoinStatus().catch(()=>{}); return data;
       }catch(e){lastError=e;if(attempt<1)await new Promise(r=>setTimeout(r,700));}
@@ -7372,11 +7374,34 @@ async function initFarm(){
   }
   // TEMP TEST MODE: city segmentation is deliberately disabled.
   // Keep the persisted resell_city untouched; do not use it for UI or launch decisions.
-  function isDubaiCity(value){ return false; }
-  // TEMP TEST MODE: no Dubai state requests during unified-entry testing.
-  // Return a neutral state so legacy callers cannot block or branch the app.
+  function isDubaiCity(value){
+    return String(value ?? '').trim().toLowerCase() === 'dubai';
+  }
+  // Public read-only predicate used by the optional UI layers.
+  window.isDubaiCity = isDubaiCity;
+  // Detailed Dubai data is lazy: called only by a Dubai feature after the
+  // main screen is interactive. It does not participate in login or theme choice.
   async function loadDubaiState(forceRefresh=false){
-    return {success:true,city:'ordinary',eligible:false,asset_wealth:0,intro_seen_at:1,test_city_split_disabled:true};
+    if(!userId) return null;
+    const cacheFresh = dubaiStateCache && Date.now() - dubaiStateCacheAt < 20000;
+    if(!forceRefresh && cacheFresh) return dubaiStateCache;
+    if(!forceRefresh && dubaiStateRequestPromise) return dubaiStateRequestPromise;
+    const request = (async()=>{
+      const response = await apiFetch(`${API_BASE}/dubai/state/${encodeURIComponent(userId)}`, {
+        method:'GET', cache:'no-store', timeoutMs:7000
+      }, 1);
+      const state = await response.json().catch(()=>({}));
+      if(!response.ok || state?.success===false) {
+        throw new Error(state?.error || state?.message || `Dubai state HTTP ${response.status}`);
+      }
+      dubaiStateCache = state;
+      dubaiStateCacheAt = Date.now();
+      window.dubaiStateCache = state;
+      return state;
+    })();
+    dubaiStateRequestPromise = request;
+    try { return await request; }
+    finally { if(dubaiStateRequestPromise === request) dubaiStateRequestPromise = null; }
   }
   async function renderMainDubaiProgress(){
     const mount=document.getElementById('dubaiProgressMainMount');
@@ -7422,11 +7447,71 @@ async function initFarm(){
   let dubaiPostBootTasksScheduled=false;
   let resellCityModeApplied='';
   // TEMP TEST MODE: suppress all city-specific post-boot jobs.
+  // No relocation/guide jobs are auto-run during launch.
   function scheduleDubaiPostBootTasks(){ return false; }
-  // TEMP TEST MODE: city does not alter theme, cards, navigation, or launch.
+  // City rendering is a pure presentation step. The authoritative value comes
+  // from GET /profile/{tg_id}/city, which reads only players.resell_city.
   function applyResellCityMode(cityValue){
-    document.body.classList.remove('dubai-mode');
+    if(!launchFinished) return false;
+    const cityKey = isDubaiCity(cityValue) ? 'dubai' : 'ordinary';
+    profileData = profileData || {};
+    profileData.resell_city = cityKey;
+    window.profileData = profileData;
+    window.__resellProfileData = {...(window.__resellProfileData || {}), resell_city:cityKey};
+    window.dubaiStateCache = {...(window.dubaiStateCache || {}), city:cityKey};
+
+    const changed = resellCityModeApplied !== cityKey;
+    resellCityModeApplied = cityKey;
+    document.body.classList.toggle('dubai-mode', cityKey === 'dubai');
+    if(changed){
+      try { initMainTycoonCards(); }
+      catch(error) { console.warn('[CITY] main cards update skipped:', error?.message || error); }
+    }
+    const airlineCard = document.querySelector('#mainAssetsSection [data-main-tycoon="airline"]');
+    if(airlineCard){
+      const visible = cityKey === 'dubai';
+      airlineCard.hidden = !visible;
+      airlineCard.style.display = visible ? '' : 'none';
+      airlineCard.setAttribute('aria-hidden', visible ? 'false' : 'true');
+    }
+    if(cityKey === 'dubai' && !document.hidden){
+      const preload = ()=>{
+        if(launchFinished && isDubaiCity(profileData?.resell_city)) void preloadDubaiBackground();
+      };
+      if(typeof window.requestIdleCallback === 'function') window.requestIdleCallback(preload,{timeout:2500});
+      else window.setTimeout(preload,1800);
+    }
     return true;
+  }
+
+  let cityModeLookupStarted = false;
+  async function loadAndApplyPlayerCityMode(){
+    if(cityModeLookupStarted || !userId || !launchFinished) return;
+    cityModeLookupStarted = true;
+    const requestedUid = String(userId);
+    try{
+      // Dedicated one-column SELECT; one request, no inventories, no income
+      // calculations, no /dubai/state request, and no dependency on the splash.
+      const response = await apiFetch(
+        `${API_BASE}/profile/${encodeURIComponent(requestedUid)}/city?t=${Date.now()}`,
+        {method:'GET', cache:'no-store', timeoutMs:7000},
+        1
+      );
+      const result = await response.json().catch(()=>({}));
+      if(!response.ok || result?.success !== true) throw new Error(result?.error || `City lookup HTTP ${response.status}`);
+      if(String(userId) !== requestedUid) return; // Telegram account changed mid-request.
+      const city = isDubaiCity(result.city) ? 'dubai' : 'ordinary';
+      applyResellCityMode(city);
+      console.info('[CITY] mode resolved from players.resell_city:', city);
+    }catch(error){
+      console.warn('[CITY] lightweight lookup failed; using signed profile value if present:', error?.message || error);
+      // Safe fallback only to the already authenticated /profile response.
+      // If it also lacks a city value, leave the ordinary UI and do not block.
+      const profileCity = profileData?.resell_city;
+      if(String(userId) === requestedUid && typeof profileCity === 'string' && profileCity.trim()){
+        applyResellCityMode(profileCity);
+      }
+    }
   }
 
 
@@ -10170,7 +10255,7 @@ async function initFarm(){
       try{setBootWelcome({identified:true});}catch(_){ }
       if(data?.registration_complete===false || data?.registration_required===true) return data;
       try{bindEngagement();}catch(_){ }
-      if(launchFinished){try{applyResellCityMode(data?.resell_city);}catch(cityError){console.warn('[DUBAI] late profile city apply skipped',cityError);}}
+      window.profileData = profileData; // Keep external UI layers in sync; city mode uses the dedicated lookup.
       // City-specific cards are rendered only after finishLaunch removes the splash.
       // Referral enrichment is optional and can involve several independent
       // API calls. It must never hold the account-identification/launch screen.
