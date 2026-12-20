@@ -4825,23 +4825,6 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
   // the browser never gets to choose or assert the authenticated Telegram ID.
   let resellAuthBootstrapPromise=null;
   const RESELL_AUTH_PENDING_KEY='resell_auth_challenge_v1';
-  // Bounded network access for auth bootstrap. Never let a stalled route
-  // keep the Mini App splash screen waiting indefinitely.
-  async function resellAuthFetch(url, options={}, timeoutMs=7000){
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), Math.max(1500, Number(timeoutMs) || 7000));
-    try {
-      return await fetch(url, {cache:'no-store', ...options, signal:controller.signal});
-    } catch (error) {
-      if (controller.signal.aborted) {
-        throw Object.assign(new Error('Тайм-аут сервера авторизации RESSELL'), {status:408, authBootstrap:true});
-      }
-      throw error;
-    } finally {
-      window.clearTimeout(timer);
-    }
-  }
-
   function signedUserIdFromInit(raw){
     try{const q=new URLSearchParams(String(raw||''));const u=JSON.parse(q.get('user')||'{}');const id=String(u?.id||'').trim();return /^\d+$/.test(id)?id:'';}catch(_){return '';}
   }
@@ -4860,7 +4843,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
   async function bootstrapViaTelegramChallenge(wanted){
     let pending=readPendingResellAuth();
     if(!pending){
-      const cr=await resellAuthFetch(`${API_BASE}/auth/resell/challenge`,{method:'GET',headers:{'Accept':'application/json'}},7000);
+      const cr=await fetch(`${API_BASE}/auth/resell/challenge`,{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
       const cd=await cr.json().catch(()=>({}));
       if(!cr.ok||!cd?.success||!cd?.nonce||!cd?.browser_key||!cd?.bot_url){
         throw Object.assign(new Error('Не удалось создать безопасный запрос входа в Telegram'),{status:cr.status||401,authBootstrap:true});
@@ -4868,48 +4851,80 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
       pending={nonce:String(cd.nonce),browser_key:String(cd.browser_key),bot_url:String(cd.bot_url),expires_at:Date.now()+Math.max(1000,Number(cd.expires_in||300))*1000,opened:false};
       savePendingResellAuth(pending);
     }
-    // Open the bot only once for this challenge. If Telegram closes/reloads
-    // the Mini App, the pending nonce remains and polling resumes on return.
-    if(!pending.opened){
-      pending.opened=true;
-      savePendingResellAuth(pending);
-      let opened=false;
-      try{
-        if(typeof tg?.openTelegramLink==='function'){tg.openTelegramLink(pending.bot_url);opened=true;}
-      }catch(_){}
-      if(!opened){
-        try{opened=!!window.open(pending.bot_url,'_blank');}catch(_){}
-      }
-      if(!opened){
-        pending.opened=false;
-        savePendingResellAuth(pending);
-        throw Object.assign(new Error('Не удалось открыть Telegram для подтверждения входа. Открой RESSELL ещё раз и повтори попытку.'),{status:401,authBootstrap:true});
-      }
+
+    // Do not call openTelegramLink from an async bootstrap callback: some
+    // Telegram WebViews silently ignore external navigation without a tap.
+    // Present an explicit user-gesture button on the boot screen instead.
+    pending.opened=false;
+    savePendingResellAuth(pending);
+
+    const bootState=$('#bootStateText');
+    const bootRoot=bootState?.closest('.boot-state') || bootState?.parentElement;
+    let action=document.getElementById('resellAuthContinue');
+    if(!action && bootRoot){
+      action=document.createElement('button');
+      action.id='resellAuthContinue';
+      action.type='button';
+      action.textContent='ПОДТВЕРДИТЬ ВХОД В TELEGRAM';
+      action.style.cssText='display:block;margin:14px auto 0;padding:13px 18px;border:1px solid rgba(255,255,255,.55);border-radius:12px;background:#f2f2f2;color:#111;font:800 11px Montserrat,sans-serif;letter-spacing:1px;cursor:pointer;position:relative;z-index:20;pointer-events:auto;';
+      bootRoot.insertAdjacentElement('afterend',action);
     }
-    const authDeadline=Math.min(Number(pending.expires_at)||Date.now(), Date.now()+45000);
-    while(Date.now()<authDeadline){
+    if(bootState) bootState.textContent='ТРЕБУЕТСЯ ПОДТВЕРЖДЕНИЕ В TELEGRAM';
+    if(!action) throw Object.assign(new Error('Не удалось показать кнопку подтверждения Telegram'),{status:401,authBootstrap:true});
+    action.hidden=false;
+
+    await new Promise((resolve,reject)=>{
+      const cleanup=()=>action.removeEventListener('click',onClick);
+      const onClick=()=>{
+        cleanup();
+        action.disabled=true;
+        action.textContent='ОТКРЫВАЕМ TELEGRAM…';
+        try{
+          const live=window.Telegram?.WebApp || tg;
+          if(typeof live?.openTelegramLink!=='function') throw new Error('Telegram WebApp не поддерживает открытие ссылки');
+          live.openTelegramLink(pending.bot_url);
+          pending.opened=true;
+          savePendingResellAuth(pending);
+          resolve();
+        }catch(error){
+          action.disabled=false;
+          action.textContent='ПОВТОРИТЬ ОТКРЫТИЕ TELEGRAM';
+          reject(Object.assign(error,{status:401,authBootstrap:true}));
+        }
+      };
+      action.addEventListener('click',onClick,{once:true});
+    });
+
+    const deadline=Math.min(Number(pending.expires_at)||Date.now(),Date.now()+90000);
+    while(Date.now()<deadline){
       const pollUrl=`${API_BASE}/auth/resell/poll/${encodeURIComponent(pending.nonce)}?browser_key=${encodeURIComponent(pending.browser_key)}`;
-      const pr=await resellAuthFetch(pollUrl,{method:'GET',headers:{'Accept':'application/json'}},6500);
+      const pr=await fetch(pollUrl,{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
       const pd=await pr.json().catch(()=>({}));
       if(pr.ok&&pd?.success&&pd.status==='ready'&&pd.session){
         const token=String(pd.session),uid=resellSessionUserId(token),returnedUid=String(pd.tg_id||'');
         if(!uid||!returnedUid||uid!==returnedUid||(wanted&&uid!==wanted)){
           try{localStorage.removeItem(RESELL_AUTH_PENDING_KEY);}catch(_){}
+          action.remove();
           throw Object.assign(new Error('Telegram ID не совпадает с аккаунтом RESSELL'),{status:401,authBootstrap:true});
         }
         try{localStorage.removeItem(RESELL_AUTH_PENDING_KEY);}catch(_){}
+        action.remove();
         setStoredResellSession(token);userId=uid;telegramUserId=uid;isOwner=String(userId)===ADMIN_OWNER_ID;
         return token;
       }
       if(!pr.ok&&pd?.status&&pd.status!=='pending'){
         try{localStorage.removeItem(RESELL_AUTH_PENDING_KEY);}catch(_){}
+        action.disabled=false;
+        action.textContent='ПОВТОРИТЬ ПОДТВЕРЖДЕНИЕ';
         throw Object.assign(new Error('Запрос безопасного входа истёк. Открой RESSELL заново.'),{status:401,authBootstrap:true});
       }
       await new Promise(r=>setTimeout(r,1200));
     }
-    try{localStorage.removeItem(RESELL_AUTH_PENDING_KEY);}catch(_){}
-    throw Object.assign(new Error('Время подтверждения входа истекло. Открой RESSELL заново.'),{status:401,authBootstrap:true});
+    action.disabled=false;
+    action.textContent='ПОДТВЕРДИТЬ ВХОД В TELEGRAM';
+    throw Object.assign(new Error('Подтверждение не получено. Нажми кнопку и отправь /start боту.'),{status:401,authBootstrap:true});
   }
+
   async function ensureResellServerSession(initData='',tgUid=''){
     const existing=getStoredResellSession();
     const existingUid=resellSessionUserId(existing);
@@ -4924,17 +4939,14 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     }
     resellAuthBootstrapPromise=(async()=>{
       try{
-        const r=await resellAuthFetch(`${API_BASE}/auth/resell/session`,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Telegram-Init-Data':raw,'Authorization':'tma '+raw},body:'{}'},7000);
+        const r=await fetch(`${API_BASE}/auth/resell/session`,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','Accept':'application/json','X-Telegram-Init-Data':raw,'Authorization':'tma '+raw},body:'{}'});
         const d=await r.json().catch(()=>({}));
         if(r.ok&&d?.success&&d?.session){
           const token=String(d.session),uid=resellSessionUserId(token);
           if(!uid||(wanted&&uid!==wanted))throw Object.assign(new Error('Несовпадение Telegram ID с серверной сессией'),{status:401,authBootstrap:true});
           setStoredResellSession(token);userId=uid;telegramUserId=uid;isOwner=String(userId)===ADMIN_OWNER_ID;return token;
         }
-        if((r.status||0)===401){
-          const e=new Error(d?.error||'Сервер не принял initData для RESSELL-сессии');
-          e.status=401; e.authBootstrap=true; throw e;
-        }
+        if((r.status||0)===401)return await bootstrapViaTelegramChallenge(wanted);
         const e=new Error(d?.error||'Telegram-сессия не подтверждена');e.status=r.status||401;e.authBootstrap=true;throw e;
       }finally{resellAuthBootstrapPromise=null;}
     })();
@@ -5021,23 +5033,12 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
         }
 
         if(needsTelegramAuth && !serverSession && initData && signedUserId){
-          // Session minting is an optimization, not a prerequisite: if it fails,
-          // the API still receives Telegram's original signed initData below.
-          try {
-            serverSession=await ensureResellServerSession(initData,signedUserId);
-          } catch (authError) {
-            console.warn('[AUTH] RESSELL session bootstrap unavailable; using signed Telegram initData:', authError?.message||authError);
-            serverSession='';
-          }
+          serverSession=await ensureResellServerSession(initData,signedUserId);
         }else if(needsTelegramAuth && !serverSession && !initData){
-          // No signed initData is available: use the trusted Telegram challenge
-          // bridge, but it is bounded so the launch screen cannot wait forever.
-          try {
-            serverSession=await ensureResellServerSession('',liveUnsafeId||userId||'');
-          } catch (authError) {
-            console.warn('[AUTH] Telegram challenge unavailable:', authError?.message||authError);
-            serverSession='';
-          }
+          // A PWA/WebView can briefly expose no initData after an expired launch
+          // link. Use the same trusted Telegram /start challenge bridge instead
+          // of failing every protected API call with a local 401.
+          serverSession=await ensureResellServerSession('',liveUnsafeId||userId||'');
         }
 
         if(needsTelegramAuth && serverSession){
@@ -10117,7 +10118,7 @@ async function initFarm(){
       invalidateStaleTelegramCache();
       const bootInit=await waitForTelegramInitData(5000);
       syncTelegramUserId();
-      // Session creation is deferred to apiFetch; this avoids a duplicate auth race during startup.
+      if(bootInit&&userId){void ensureResellServerSession(bootInit,userId).catch(error=>console.warn('[AUTH] background session bootstrap failed:',error?.message||error));}
       // Admin controls are optional UI. Probe in the background so a slow
       // admin endpoint can never hold the main RESSELL boot splash open.
       if(userId) void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
@@ -10132,7 +10133,12 @@ async function initFarm(){
       try{await fetchReferralData();updateReferralCard();}catch(_){updateReferralCard();}
       try{setBootWelcome({identified:true});}catch(_){ }
       return data;
-    }).catch(()=>null);
+    }).catch((error)=>{
+      console.error('[BOOT] profile/auth bootstrap failed:',error?.message||error);
+      const state=$('#bootStateText');
+      if(state) state.textContent=error?.message || 'НЕ УДАЛОСЬ ЗАГРУЗИТЬ ПРОФИЛЬ';
+      return null;
+    });
     // Keep a short, intentional account-discovery stage before the existing launch sequence.
     await new Promise(r=>setTimeout(r,520));
     // A slow profile/secondary database read must not leave Dubai players or admins
