@@ -4825,6 +4825,25 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
   // the browser never gets to choose or assert the authenticated Telegram ID.
   let resellAuthBootstrapPromise=null;
   const RESELL_AUTH_PENDING_KEY='resell_auth_challenge_v1';
+
+  // Auth bootstrap used to call fetch() without a network deadline. On a
+  // Telegram WebView with a stalled route this left the launch screen at 06%
+  // forever, because apiFetch's AbortController only covered the later API
+  // request and could not interrupt an awaited session bootstrap.
+  async function resellAuthFetch(url, options={}, timeoutMs=8000){
+    const controller=new AbortController();
+    const timer=window.setTimeout(()=>controller.abort(),Math.max(1500,Number(timeoutMs)||8000));
+    try{
+      return await fetch(url,{cache:'no-store',...options,signal:controller.signal});
+    }catch(error){
+      if(controller.signal.aborted){
+        throw Object.assign(new Error('Сервер авторизации RESSELL не ответил вовремя. Проверь соединение и повтори вход.'),{status:408,authBootstrap:true});
+      }
+      throw error;
+    }finally{
+      window.clearTimeout(timer);
+    }
+  }
   function signedUserIdFromInit(raw){
     try{const q=new URLSearchParams(String(raw||''));const u=JSON.parse(q.get('user')||'{}');const id=String(u?.id||'').trim();return /^\d+$/.test(id)?id:'';}catch(_){return '';}
   }
@@ -4843,7 +4862,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
   async function bootstrapViaTelegramChallenge(wanted){
     let pending=readPendingResellAuth();
     if(!pending){
-      const cr=await fetch(`${API_BASE}/auth/resell/challenge`,{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
+      const cr=await resellAuthFetch(`${API_BASE}/auth/resell/challenge`,{method:'GET',headers:{'Accept':'application/json'}},8000);
       const cd=await cr.json().catch(()=>({}));
       if(!cr.ok||!cd?.success||!cd?.nonce||!cd?.browser_key||!cd?.bot_url){
         throw Object.assign(new Error('Не удалось создать безопасный запрос входа в Telegram'),{status:cr.status||401,authBootstrap:true});
@@ -4869,9 +4888,12 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
         throw Object.assign(new Error('Не удалось открыть Telegram для подтверждения входа. Открой RESSELL ещё раз и повтори попытку.'),{status:401,authBootstrap:true});
       }
     }
-    while(Date.now()<Number(pending.expires_at)){
+    // Do not keep the Mini App splash open for the full challenge TTL.
+    // The pending challenge remains saved, so a later reopen can resume safely.
+    const authDeadline=Math.min(Number(pending.expires_at)||Date.now(),Date.now()+45000);
+    while(Date.now()<authDeadline){
       const pollUrl=`${API_BASE}/auth/resell/poll/${encodeURIComponent(pending.nonce)}?browser_key=${encodeURIComponent(pending.browser_key)}`;
-      const pr=await fetch(pollUrl,{method:'GET',cache:'no-store',headers:{'Accept':'application/json'}});
+      const pr=await resellAuthFetch(pollUrl,{method:'GET',headers:{'Accept':'application/json'}},7000);
       const pd=await pr.json().catch(()=>({}));
       if(pr.ok&&pd?.success&&pd.status==='ready'&&pd.session){
         const token=String(pd.session),uid=resellSessionUserId(token),returnedUid=String(pd.tg_id||'');
@@ -4906,7 +4928,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     }
     resellAuthBootstrapPromise=(async()=>{
       try{
-        const r=await fetch(`${API_BASE}/auth/resell/session`,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','Accept':'application/json','X-Telegram-Init-Data':raw,'Authorization':'tma '+raw},body:'{}'});
+        const r=await resellAuthFetch(`${API_BASE}/auth/resell/session`,{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Telegram-Init-Data':raw,'Authorization':'tma '+raw},body:'{}'},8000);
         const d=await r.json().catch(()=>({}));
         if(r.ok&&d?.success&&d?.session){
           const token=String(d.session),uid=resellSessionUserId(token);
