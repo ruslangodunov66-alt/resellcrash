@@ -8754,10 +8754,18 @@ async function initFarm(){
 
   async function adminFetch(path, options={}){
     if(!isAdmin) throw new Error('Нет доступа');
+    // The first numeric segment after /admin/ is the acting administrator ID.
+    // Older UI code hard-coded ADMIN_OWNER_ID into every admin URL, so an
+    // explicitly authorized secondary admin passed their own /admin/me check
+    // but every subsequent control-panel request was authenticated as the owner
+    // and rejected by the backend's signed-session/path-ID match.
+    const actorId=String(userId||syncTelegramUserId()||'').trim();
+    if(!/^\d+$/.test(actorId)) throw new Error('Не удалось определить Telegram ID администратора');
+    const actorPath=String(path||'').replace(/^(\/admin\/[^/?#]+\/)\d+(?=\/|\?|$)/i,`$1${actorId}`);
     // Use the same canonical RESSELL session transport as every protected API.
     // Do not bypass it with a separate raw Telegram-initData fetch: that caused
     // valid admins with a refreshed/stored session to receive false 403s.
-    const resp=await apiFetch(`${API_BASE}${path}`,{cache:'no-store',...options,headers:{'Content-Type':'application/json','Accept':'application/json',...(options.headers||{})}},2);
+    const resp=await apiFetch(`${API_BASE}${actorPath}`,{cache:'no-store',...options,headers:{'Content-Type':'application/json','Accept':'application/json',...(options.headers||{})}},2);
     let data={}; try{data=await resp.json();}catch(_){data={};}
     if(!resp.ok || data.success===false){
       if(resp.status===403){ isAdmin=false; $('#adminBtn')?.classList.remove('visible'); }
@@ -9052,11 +9060,22 @@ async function initFarm(){
     if(!isAdmin){showToast('Нет доступа');return;}
     haptic('light'); openModal('Admin Control','<div class="loading">Загрузка панели…</div>');
     try{
-      const data=await adminFetch(`/admin/players/${ADMIN_OWNER_ID}?limit=30`);
-      const logs=(await adminFetch(`/admin/player/${ADMIN_OWNER_ID}/${ADMIN_OWNER_ID}/logs?limit=30`).catch(()=>({logs:[]}))).logs||[];
-      const maintenance=await adminFetch(`/admin/maintenance/${ADMIN_OWNER_ID}`).catch(()=>({enabled:false}));
-      const stats=await adminFetch(`/admin/stats/${ADMIN_OWNER_ID}`).catch(()=>({total_players:0,participants:0}));
-      const aiBots=(await adminFetch(`/admin/ai-bots/${ADMIN_OWNER_ID}`).catch(()=>({bots:[]}))).bots||[];
+      // Load independent dashboard panels concurrently. Serial requests used to
+      // multiply API timeout/retry delays and leave the admin sheet on its spinner
+      // even when only a secondary panel (logs/stats/AI list) was slow.
+      const [playersResult,logsResult,maintenanceResult,statsResult,aiBotsResult]=await Promise.allSettled([
+        adminFetch(`/admin/players/${ADMIN_OWNER_ID}?limit=30`),
+        adminFetch(`/admin/player/${ADMIN_OWNER_ID}/${ADMIN_OWNER_ID}/logs?limit=30`),
+        adminFetch(`/admin/maintenance/${ADMIN_OWNER_ID}`),
+        adminFetch(`/admin/stats/${ADMIN_OWNER_ID}`),
+        adminFetch(`/admin/ai-bots/${ADMIN_OWNER_ID}`)
+      ]);
+      if(playersResult.status!=='fulfilled') throw playersResult.reason||new Error('Не удалось загрузить список игроков');
+      const data=playersResult.value||{};
+      const logs=(logsResult.status==='fulfilled'?logsResult.value?.logs:[])||[];
+      const maintenance=(maintenanceResult.status==='fulfilled'?maintenanceResult.value:{enabled:false})||{enabled:false};
+      const stats=(statsResult.status==='fulfilled'?statsResult.value:{total_players:0,participants:0})||{total_players:0,participants:0};
+      const aiBots=(aiBotsResult.status==='fulfilled'?aiBotsResult.value?.bots:[])||[];
       modalBody.innerHTML=renderAdminHome({players:data.players||[],logs,maintenance,stats,aiBots});
       const mc=document.getElementById('adminMaintenanceCard'); if(mc) mc.innerHTML=maintenance.enabled?'🟢 <b style="color:#b7ff6a">ВКЛЮЧЕНЫ</b> · игроки не допускаются':'⚪ <b>ВЫКЛЮЧЕНЫ</b> · игра доступна всем';
       const mb=document.getElementById('adminMaintenanceBtn'); if(mb){mb.textContent=maintenance.enabled?'ВЫКЛЮЧИТЬ ТЕХ. РАБОТЫ':'ВКЛЮЧИТЬ ТЕХ. РАБОТЫ';mb.dataset.enabled=maintenance.enabled?'1':'0';}
