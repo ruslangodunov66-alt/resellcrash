@@ -4305,7 +4305,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
       // Новичковое обучение отключено. Показываем анонс новых авто после входа.
       setTimeout(()=>showUltraVipDropAnnouncement(),420);
     }
-    if(userId){
+    if(userId && !profileData?.admin_recovery_mode){
       setTimeout(()=>{refreshDubaiProgressAfterBoot();checkDubaiRelocation();},650);
     }
   }
@@ -10175,6 +10175,28 @@ async function initFarm(){
     // A slow profile/secondary database read must not leave Dubai players or admins
     // trapped behind the splash. The request keeps running and updates the UI when ready.
     await Promise.race([dataPromise,new Promise(resolve=>setTimeout(()=>resolve(null),28000))]);
+
+    // TEMPORARY OWNER/ADMIN RECOVERY MODE:
+    // If the authenticated profile endpoint is the only blocked component,
+    // allow an already-authorized administrator to open the control panel.
+    // This does NOT create a guest account, grant admin rights, or bypass the
+    // signed Telegram/RESSELL session checks on the server.
+    if(!bootData && userId){
+      try{
+        await Promise.race([
+          probeAdminAccess(userId),
+          new Promise((_,reject)=>setTimeout(()=>reject(new Error('admin probe timeout')),6500))
+        ]);
+      }catch(_){}
+      if(isAdmin){
+        console.warn('[BOOT] Admin recovery mode: profile load bypassed; admin tools remain server-authenticated.');
+        profileData=profileData||{tg_id:Number(userId),balance:0,registration_complete:true,registration_required:false,admin_recovery_mode:true};
+        bootData=profileData;
+        try{setBalance(primaryBalance(bootData));}catch(_){}
+        setBootState('АДМИН-ДОСТУП · ПРОФИЛЬ ВРЕМЕННО ПРОПУЩЕН',94);
+      }
+    }
+
     // Authoritative post-profile visibility sync: run only after Telegram identity
     // and profile bootstrap, so the early card initializer cannot leave it hidden.
     try{
