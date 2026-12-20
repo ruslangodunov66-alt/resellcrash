@@ -5149,13 +5149,16 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     if(!userId){ setBalance(0); setProgress(0); statusText.textContent='Открой проект через Telegram'; return null; }
     statusText.textContent='Синхронизация…';
     let lastError=null;
-    for(let attempt=0;attempt<1;attempt++){
+    // Dubai profiles perform an additional passive-income snapshot. Give the
+    // backend enough time for its SQLite read path and retry once on a transient
+    // busy/5xx response instead of silently abandoning the player's profile.
+    for(let attempt=0;attempt<2;attempt++){
       try{
-        const resp=await apiFetch(`${API_BASE}/profile/${encodeURIComponent(userId)}?t=${Date.now()}`,{method:'GET'},1);
+        const resp=await apiFetch(`${API_BASE}/profile/${encodeURIComponent(userId)}?t=${Date.now()}`,{method:'GET',timeoutMs:35000},1);
         const data=await resp.json(); profileData=data; window.__resellProfileData=data; __lastServerStateTs=Number(data.server_state_ts||0); try{updateStarterGoalsCard();}catch(_){} try{window.renderRewardAd?.();}catch(_){} try{window.__resellUpdateNavIndicators?.();}catch(_){} try{window.updateQuestNotice?.();}catch(_){}
         if(data.registration_complete===false||data.registration_complete===0||data.registration_required===true){setBalance(primaryBalance(data));setProgress(0);statusText.textContent=data.registration_test?'Тест регистрации':'Требуется регистрация';if(!registrationRequired && !launchSequenceActive)openRegistration(Boolean(data.registration_test));return data;}
         setBalance(primaryBalance(data)); epochData=data.epoch||null; setProgress(Number(data.epoch_progress??epochData?.progress??0)); rcoinData=data.rcoin||null; renderRcoin(); statusText.textContent='Баланс синхронизирован'; $('.status-dot').style.background='var(--success)'; try{if(data.engagement){engagementData=data.engagement;renderEngagement();}}catch(_){ } /* Secondary widgets warm in background; they must never hold the launch screen open. */ void loadEngagement().catch(()=>{}); void loadRcoinStatus().catch(()=>{}); return data;
-      }catch(e){lastError=e;if(attempt<2)await new Promise(r=>setTimeout(r,250));}
+      }catch(e){lastError=e;if(attempt<1)await new Promise(r=>setTimeout(r,700));}
     }
     console.warn('Profile load failed:',lastError);
     if(profileData){setBalance(primaryBalance(profileData));statusText.textContent='Офлайн · показаны последние данные';return profileData;}
@@ -10143,7 +10146,7 @@ async function initFarm(){
     await new Promise(r=>setTimeout(r,520));
     // A slow profile/secondary database read must not leave Dubai players or admins
     // trapped behind the splash. The request keeps running and updates the UI when ready.
-    await Promise.race([dataPromise,new Promise(resolve=>setTimeout(()=>resolve(null),95000))]);
+    await Promise.race([dataPromise,new Promise(resolve=>setTimeout(()=>resolve(null),75000))]);
     // Authoritative post-profile visibility sync: run only after Telegram identity
     // and profile bootstrap, so the early card initializer cannot leave it hidden.
     try{
@@ -10176,12 +10179,26 @@ async function initFarm(){
     try{ restoreRholdSkinLocalV19(); void loadRholdSkinV19().catch(()=>{}); }catch(_){ }
     if(!bootData){
       setBootWelcome({identified:false});
-      setBootState('НЕ УДАЛОСЬ ОПРЕДЕЛИТЬ СЕССИЮ · ПОВТОРИТЕ ВХОД',10);
-      const retry=document.getElementById('resellAuthContinue');
+      setBootState('ПРОФИЛЬ НЕ ЗАГРУЖЕН · ПОВТОРИТЕ ВХОД',10);
+      let retry=document.getElementById('resellAuthContinue');
       if(retry){
         retry.hidden=false;
         retry.disabled=false;
         retry.textContent='ПОВТОРИТЬ ПОДТВЕРЖДЕНИЕ В TELEGRAM';
+      }else{
+        retry=document.getElementById('resellBootRetryBtn');
+        if(!retry){
+          retry=document.createElement('button');
+          retry.id='resellBootRetryBtn';
+          retry.type='button';
+          retry.textContent='ПОВТОРИТЬ ЗАГРУЗКУ';
+          retry.style.cssText='display:block;margin:14px auto 0;padding:13px 18px;border:1px solid rgba(255,255,255,.55);border-radius:12px;background:#f2f2f2;color:#111;font:800 11px Montserrat,sans-serif;letter-spacing:1px;cursor:pointer;position:relative;z-index:20;pointer-events:auto;';
+          const bootState=$('#bootStateText');
+          const bootRoot=bootState?.closest('.boot-state') || bootState?.parentElement;
+          if(bootRoot) bootRoot.insertAdjacentElement('afterend',retry);
+        }
+        retry.hidden=false;
+        retry.onclick=()=>{retry.disabled=true;retry.textContent='ПЕРЕЗАПУСК…';window.location.reload();};
       }
       console.error('[BOOT] Launch blocked: authenticated profile was not loaded. No guest session will be started.');
       return;
