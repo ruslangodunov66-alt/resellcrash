@@ -10118,7 +10118,7 @@ async function initFarm(){
       invalidateStaleTelegramCache();
       const bootInit=await waitForTelegramInitData(5000);
       syncTelegramUserId();
-      if(bootInit&&userId){void ensureResellServerSession(bootInit,userId).catch(error=>console.warn('[AUTH] background session bootstrap failed:',error?.message||error));}
+      // Do not race a background session mint against the first profile request. apiFetch owns the single awaited bootstrap.
       // Admin controls are optional UI. Probe in the background so a slow
       // admin endpoint can never hold the main RESSELL boot splash open.
       if(userId) void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
@@ -10143,7 +10143,7 @@ async function initFarm(){
     await new Promise(r=>setTimeout(r,520));
     // A slow profile/secondary database read must not leave Dubai players or admins
     // trapped behind the splash. The request keeps running and updates the UI when ready.
-    await Promise.race([dataPromise,new Promise(resolve=>setTimeout(resolve,8500))]);
+    await Promise.race([dataPromise,new Promise(resolve=>setTimeout(()=>resolve(null),95000))]);
     // Authoritative post-profile visibility sync: run only after Telegram identity
     // and profile bootstrap, so the early card initializer cannot leave it hidden.
     try{
@@ -10174,12 +10174,19 @@ async function initFarm(){
     // By this point Telegram identity/profile bootstrap is complete. Re-read the
     // equipped R-HOLD skin now, even if initFarm ran earlier before userId existed.
     try{ restoreRholdSkinLocalV19(); void loadRholdSkinV19().catch(()=>{}); }catch(_){ }
-    if(!bootData && !launchAuthFailed){
+    if(!bootData){
       setBootWelcome({identified:false});
-      setBootState('НЕ УДАЛОСЬ ОПРЕДЕЛИТЬ СЕССИЮ',10);
-      await new Promise(r=>setTimeout(r,280));
+      setBootState('НЕ УДАЛОСЬ ОПРЕДЕЛИТЬ СЕССИЮ · ПОВТОРИТЕ ВХОД',10);
+      const retry=document.getElementById('resellAuthContinue');
+      if(retry){
+        retry.hidden=false;
+        retry.disabled=false;
+        retry.textContent='ПОВТОРИТЬ ПОДТВЕРЖДЕНИЕ В TELEGRAM';
+      }
+      console.error('[BOOT] Launch blocked: authenticated profile was not loaded. No guest session will be started.');
+      return;
     }
-    setBootWelcome({identified:Boolean(bootData)});
+    setBootWelcome({identified:true});
     async function showPersonalAdminMessage(){
       try{
         if(!userId)return;
