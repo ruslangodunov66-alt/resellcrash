@@ -84,12 +84,12 @@
 
 </style>
 
-<meta name="resell-build" content="V75-LEADERBOARD-TITLE-FIT">
+<meta name="resell-build" content="V76-CITY-CONTEXT-AFTER-AUTH">
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1.0,user-scalable=no,viewport-fit=cover" name="viewport"/>
 <meta content="#050505" name="theme-color"/>
 <meta content="dark" name="color-scheme"/>
-<title>RESELL | Home · V68</title>
+<title>RESELL | Home · V76</title>
 <link href="https://fonts.googleapis.com" rel="preconnect"/>
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,600;0,700;0,800;0,900;1,800&amp;family=Nunito:wght@500;600;700;800;900&amp;display=swap" rel="stylesheet"/>
@@ -4289,10 +4289,8 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
       showLaunchAuthError();
       return;
     }
-
-    // Close the blocking splash before running ANY city-specific or optional
-    // UI work. Dubai card synchronization can touch a large DOM tree; it must
-    // never run in the same task that dismisses the launch screen.
+    // Close the overlay first. No city resolver, card renderer, image decode or
+    // secondary API request may execute in this transition frame.
     setBootState('ГОТОВО',100);
     launchSequenceActive=false;
     launchFinished=true;
@@ -4300,29 +4298,25 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     if(splash){
       splash.classList.add('is-done');
       splash.setAttribute('aria-hidden','true');
-      // Explicit visibility fallback for Telegram iOS WebView transition bugs.
       splash.style.opacity='0';
       splash.style.visibility='hidden';
       splash.style.pointerEvents='none';
+      splash.style.display='none';
     }
     document.body.classList.remove('resell-booting');
+    document.body.style.overflow='';
 
-    // Defer all optional work until the browser has had a chance to paint the
-    // actual RESSELL screen. Keep the authoritative city value from profileData.
-    requestAnimationFrame(()=>{
-      window.setTimeout(()=>{
-        try{applyResellCityMode(profileData?.resell_city);}catch(cityError){console.warn('[DUBAI] post-launch city apply skipped',cityError);}
-        if(userId) void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
-      },80);
-    });
+    // The city is applied only from the minimal server context / authenticated
+    // profile, after the splash is fully out of the rendering tree.
+    scheduleResellCitySync('launch-bootstrap');
+    window.setTimeout(()=>{
+      if(userId) void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
+    },1800);
 
-    // Registration is allowed ONLY after a successful authenticated profile
-    // response explicitly says that registration is required. Never infer it
-    // from missing bootData.
     if(firstRun && bootData){
       if(!registrationRequired) openRegistration();
     } else if(userId){
-      window.setTimeout(()=>showUltraVipDropAnnouncement(),900);
+      window.setTimeout(()=>showUltraVipDropAnnouncement(),1400);
     }
   }
 
@@ -5176,7 +5170,7 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     throw lastError||new Error('Сервер временно недоступен');
   }
 
-  async function loadProfile({silent=false}={}){
+  async function loadProfile({silent=false,allowBootstrapFallback=true}={}){
     try{
       invalidateStaleTelegramCache();
       await ensureTelegramIdentity(1400);
@@ -5184,20 +5178,20 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     if(!userId){ if(launchSequenceActive) setBootState('TELEGRAM НЕ ПЕРЕДАЛ ID',10); setBalance(0); setProgress(0); statusText.textContent='Открой проект через Telegram'; return null; }
     statusText.textContent='Синхронизация…';
     let lastError=null;
-    // Dubai profiles perform an additional passive-income snapshot. Give the
-    // backend enough time for its SQLite read path and retry once on a transient
-    // busy/5xx response instead of silently abandoning the player's profile.
+    // Full profile hydration is performed after the launch screen; keep retries
+    // bounded so this secondary request cannot become an authentication gate.
     for(let attempt=0;attempt<2;attempt++){
       try{
         if(launchSequenceActive && !silent) setBootState('ПОЛУЧАЕМ ДАННЫЕ АККАУНТА',28);
         const resp=await apiFetch(`${API_BASE}/profile/${encodeURIComponent(userId)}?t=${Date.now()}`,{method:'GET',timeoutMs:20000},1);
         const data=await resp.json(); profileData=data; window.__resellProfileData=data; __lastServerStateTs=Number(data.server_state_ts||0); try{updateStarterGoalsCard();}catch(_){} try{window.renderRewardAd?.();}catch(_){} try{window.__resellUpdateNavIndicators?.();}catch(_){} try{window.updateQuestNotice?.();}catch(_){}
+        if(launchFinished && typeof data.resell_city==='string' && data.resell_city.trim()) scheduleResellCitySync('full-profile');
         if(data.registration_complete===false||data.registration_complete===0||data.registration_required===true){setBalance(primaryBalance(data));setProgress(0);statusText.textContent=data.registration_test?'Тест регистрации':'Требуется регистрация';if(!registrationRequired && !launchSequenceActive)openRegistration(Boolean(data.registration_test));return data;}
         setBalance(primaryBalance(data)); epochData=data.epoch||null; setProgress(Number(data.epoch_progress??epochData?.progress??0)); rcoinData=data.rcoin||null; renderRcoin(); statusText.textContent='Баланс синхронизирован'; $('.status-dot').style.background='var(--success)'; try{if(data.engagement){engagementData=data.engagement;renderEngagement();}}catch(_){ } /* Secondary widgets warm in background; they must never hold the launch screen open. */ void loadEngagement().catch(()=>{}); void loadRcoinStatus().catch(()=>{}); return data;
       }catch(e){lastError=e;if(attempt<1)await new Promise(r=>setTimeout(r,700));}
     }
     console.warn('Profile load failed:',lastError);
-    if(profileData){setBalance(primaryBalance(profileData));statusText.textContent='Офлайн · показаны последние данные';return profileData;}
+    if(profileData && (allowBootstrapFallback || profileData.profile_version!=='bootstrap')){setBalance(primaryBalance(profileData));statusText.textContent='Офлайн · показаны последние данные';return profileData;}
     const authFailed=Number(lastError?.status||0)===401 || /telegram_auth|auth_mismatch|unauthorized|недействительн/i.test(String(lastError?.message||''));
     if(authFailed && !silent && launchSequenceActive) launchAuthFailed=true;
     statusText.textContent=authFailed?'ОШИБКА АВТОРИЗАЦИИ':'Сервер временно недоступен';
@@ -5205,6 +5199,25 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
     $('.status-dot').style.background='#777';
     if(!authFailed) showToast('Сервер RESSELL временно не отвечает. Попробуй обновить через несколько секунд.');
     return null;
+  }
+
+  // Fast launch context: one small signed request, independent from the heavy game profile.
+  // City is data, never an authentication branch. The full profile is hydrated after the splash.
+  async function loadLaunchBootstrap(){
+    const identity=await ensureTelegramIdentity(2600);
+    if(!identity.userId) throw Object.assign(new Error('Telegram не передал ID аккаунта'),{status:401});
+    userId=String(identity.userId);
+    const response=await apiFetch(`${API_BASE}/profile/bootstrap/${encodeURIComponent(userId)}?t=${Date.now()}`,{method:'GET',cache:'no-store',timeoutMs:9000},1);
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok || data?.success!==true) throw Object.assign(new Error(data?.error||`Не удалось получить данные запуска (${response.status})`),{status:response.status||503});
+    data.profile_version='bootstrap';
+    profileData=data;
+    window.__resellProfileData=data;
+    setBalance(primaryBalance(data));
+    statusText.textContent='Аккаунт подтверждён';
+    try{$('.status-dot').style.background='var(--success)';}catch(_){ }
+    try{setBootWelcome({identified:true});}catch(_){ }
+    return data;
   }
 
   // =========================
@@ -7440,29 +7453,46 @@ async function initFarm(){
 
   let dubaiPostBootTasksScheduled=false;
   let resellCityModeApplied='';
+  let resellCitySyncTimer=0;
+  let resellCitySyncGeneration=0;
+  let resellCityCardsSyncScheduled=false;
+
+  function scheduleCityIdleWork(task, delay=1800){
+    window.setTimeout(()=>{
+      const run=()=>{
+        if(!launchFinished || document.hidden){window.setTimeout(()=>scheduleCityIdleWork(task,900),900);return;}
+        try{task();}catch(error){console.warn('[CITY] deferred task skipped',error);}
+      };
+      if(typeof window.requestIdleCallback==='function') window.requestIdleCallback(run,{timeout:7000});
+      else window.setTimeout(run,900);
+    },delay);
+  }
+
   function scheduleDubaiPostBootTasks(){
-    if(!launchFinished || dubaiPostBootTasksScheduled || !userId || !profileData || profileData.temporary_profile_recovery) return;
+    if(!launchFinished || dubaiPostBootTasksScheduled || !userId || !profileData) return;
     if(typeof profileData.resell_city!=='string' || !profileData.resell_city.trim()) return;
     dubaiPostBootTasksScheduled=true;
     const alreadyDubai=isDubaiCity(profileData.resell_city);
-    window.setTimeout(()=>{
-      if(!launchFinished || document.hidden) return;
+    // This is intentionally a post-entry enrichment, not a gate. For Dubai
+    // players it only checks the intro; ordinary players get relocation progress.
+    scheduleCityIdleWork(()=>{
       if(alreadyDubai){
-        void loadDubaiState().then(state=>maybeShowDubaiWelcomeGuide(state)).catch(err=>console.warn('[DUBAI] state refresh skipped',err));
-        return;
+        void loadDubaiState().then(state=>maybeShowDubaiWelcomeGuide(state)).catch(err=>console.warn('[DUBAI] intro context unavailable',err));
+      }else{
+        void renderMainDubaiProgress();
+        void checkDubaiRelocation();
       }
-      void renderMainDubaiProgress();
-      void checkDubaiRelocation();
-    },1600);
+    },5200);
   }
+
   function applyResellCityMode(cityValue){
-    if(!launchFinished || !profileData || profileData.temporary_profile_recovery) return false;
+    if(!launchFinished || !profileData) return false;
     if(typeof cityValue!=='string' || !cityValue.trim()) return false;
     const cityKey=isDubaiCity(cityValue)?'dubai':'ordinary';
     if(resellCityModeApplied===cityKey){scheduleDubaiPostBootTasks();return true;}
     resellCityModeApplied=cityKey;
+    // Cheap presentation switch only. Never rebuild all cards in the boot task.
     document.body.classList.toggle('dubai-mode',cityKey==='dubai');
-    try{initMainTycoonCards();}catch(error){console.warn('[DUBAI] home-card city sync failed',error);}
     const airlineCard=document.querySelector('#mainAssetsSection [data-main-tycoon="airline"]');
     if(airlineCard){
       airlineCard.hidden=cityKey!=='dubai';
@@ -7470,12 +7500,36 @@ async function initFarm(){
       airlineCard.setAttribute('aria-hidden',cityKey==='dubai'?'false':'true');
     }
     if(cityKey==='dubai'){
-      // Decorative Dubai background is decoded only after the app is interactive.
-      const startPreload=()=>{if(launchFinished && !document.hidden && isDubaiCity(profileData?.resell_city)) void preloadDubaiBackground();};
-      if(typeof window.requestIdleCallback==='function') window.requestIdleCallback(startPreload,{timeout:2500});
-      else window.setTimeout(startPreload,1800);
+      scheduleCityIdleWork(()=>{
+        if(isDubaiCity(profileData?.resell_city)) void preloadDubaiBackground();
+      },2600);
+    }
+    if(!resellCityCardsSyncScheduled){
+      resellCityCardsSyncScheduled=true;
+      scheduleCityIdleWork(()=>{
+        resellCityCardsSyncScheduled=false;
+        if(typeof profileData?.resell_city==='string') initMainTycoonCards();
+      },3000);
     }
     scheduleDubaiPostBootTasks();
+    return true;
+  }
+
+  function scheduleResellCitySync(reason='profile'){
+    if(!launchFinished || !profileData || typeof profileData.resell_city!=='string' || !profileData.resell_city.trim()) return false;
+    const generation=++resellCitySyncGeneration;
+    window.clearTimeout(resellCitySyncTimer);
+    // At least 1.8s after splash dismissal; actual city styling is then applied
+    // in an idle callback, independent of Telegram/session establishment.
+    resellCitySyncTimer=window.setTimeout(()=>{
+      if(generation!==resellCitySyncGeneration) return;
+      const apply=()=>{
+        if(generation!==resellCitySyncGeneration || !launchFinished) return;
+        try{applyResellCityMode(profileData?.resell_city);}catch(error){console.warn(`[CITY] ${reason} sync skipped`,error);}
+      };
+      if(typeof window.requestIdleCallback==='function') window.requestIdleCallback(apply,{timeout:7000});
+      else window.setTimeout(apply,1000);
+    },1800);
     return true;
   }
 
@@ -10194,138 +10248,98 @@ async function initFarm(){
     }catch(_){return false;}
   }
 
-    console.info('[RESSELL BOOT] build=2026-12-20-dubai-rebuilt-from-working-single-mode');
+    console.info('[RESSELL BOOT] build=2026-12-20-city-context-after-auth-v1');
     bootData=null;
+    profileData=null;
+    window.__resellProfileData=null;
+    resellCityModeApplied='';
+    dubaiPostBootTasksScheduled=false;
     document.body.classList.remove('dubai-mode');
     setBootWelcome({identified:false});
     setBootState('ПОДКЛЮЧАЕМ TELEGRAM',5);
-    // Wait for Telegram initData BEFORE the first profile request.
-    // The profile endpoint may be readable without auth, while Tycoon/Admin are protected.
-    // This ordering keeps one canonical Telegram identity for the whole Mini App session.
+
+    let bootInit='';
     try{
       invalidateStaleTelegramCache();
-      const bootInit=await waitForTelegramInitData(5000);
+      const identity=await ensureTelegramIdentity(5200);
+      bootInit=identity.initData||'';
       syncTelegramUserId();
-      setBootState(userId?'ЕДИНЫЙ ВХОД · ПРОВЕРЯЕМ TELEGRAM':'ЕДИНЫЙ ВХОД · ЖДЁМ TELEGRAM',userId?14:8);
-      // One shared authentication path for every RESSELL player, regardless
-      // of city, asset wealth, Dubai eligibility or current game section.
-      // Mint/restore the same RESSELL server session before loading any profile.
-      await ensureResellServerSession(bootInit, userId || signedUserIdFromInit(bootInit));
-      setBootState('АККАУНТ ПОДТВЕРЖДЁН · ЗАГРУЖАЕМ ПРОФИЛЬ',22);
-      // Admin discovery is deferred until the main screen is open.
-    }catch(_){}
-    const dataPromise=loadProfile().then(async(data)=>{
-      bootData=data;
-      try{setBootWelcome({identified:true});}catch(_){ }
-      if(data?.registration_complete===false || data?.registration_required===true) return data;
-      try{bindEngagement();}catch(_){ }
-      if(launchFinished){try{applyResellCityMode(data?.resell_city);}catch(cityError){console.warn('[DUBAI] late profile city apply skipped',cityError);}}
-      // City-specific cards are rendered only after finishLaunch removes the splash.
-      // Referral enrichment is optional and can involve several independent
-      // API calls. It must never hold the account-identification/launch screen.
-      void attachIncomingReferral().catch(()=>{});
-      void fetchReferralData().then(()=>updateReferralCard()).catch(()=>updateReferralCard());
-      try{setBootWelcome({identified:true});}catch(_){ }
-      return data;
-    }).catch((error)=>{
-      console.error('[BOOT] profile/auth bootstrap failed:',error?.message||error);
-      const state=$('#bootStateText');
-      if(state) state.textContent=error?.message || 'НЕ УДАЛОСЬ ЗАГРУЗИТЬ ПРОФИЛЬ';
-      return null;
-    });
-    // Keep a short, intentional account-discovery stage before the existing launch sequence.
-    await new Promise(r=>setTimeout(r,520));
-    // A slow profile/secondary database read must not leave Dubai players or admins
-    // trapped behind the splash. The request keeps running and updates the UI when ready.
-    await Promise.race([dataPromise,new Promise(resolve=>setTimeout(()=>resolve(null),28000))]);
-
-    // TEMPORARY OWNER/ADMIN RECOVERY MODE:
-    // If the authenticated profile endpoint is the only blocked component,
-    // allow an already-authorized administrator to open the control panel.
-    // This does NOT create a guest account, grant admin rights, or bypass the
-    // signed Telegram/RESSELL session checks on the server.
-    if(!bootData && userId){
-      // TEMP RECOVERY: let the authenticated Telegram user open the ordinary RESSELL shell
-      // while the heavy profile endpoint is unavailable. This is NOT a guest login and
-      // does not grant admin rights; every protected server endpoint still validates
-      // the signed RESSELL session. The real profile request continues in background.
-      console.warn('[BOOT] Temporary single-mode recovery: profile load bypassed; server data remains protected.');
-      profileData=profileData||{tg_id:Number(userId),resell_city:'ordinary',balance:0,registration_complete:true,registration_required:false,temporary_profile_recovery:true};
-      profileData.resell_city='ordinary';
-      bootData=profileData;
-      try{setBalance(primaryBalance(bootData));}catch(_){}
-      setBootState('RESSELL · ВРЕМЕННЫЙ РЕЖИМ ЗАПУСКА',94);
-      // Admin rights are checked after launch through the protected endpoint.
+      if(!userId) throw Object.assign(new Error('Telegram не передал ID аккаунта'),{status:401});
+      setBootState('ПОДТВЕРЖДАЕМ АККАУНТ',14);
+      await ensureResellServerSession(bootInit,userId);
+      setBootState('АККАУНТ ПОДТВЕРЖДЁН · ПОЛУЧАЕМ КОНТЕКСТ',22);
+    }catch(error){
+      console.error('[BOOT] Telegram session bootstrap failed:',error?.message||error);
+      launchAuthFailed=Number(error?.status||0)===401 || !!error?.authBootstrap;
     }
 
-    // TEMP SINGLE-MODE: Dubai visibility sync is disabled.
-    // Legacy RESSELL Custom announcement (2026-09-20) is intentionally not auto-shown anymore.
-    try{localStorage.setItem('resell_custom_update_seen_2026_09_20_v2','1');}catch(_){}
-    // By this point Telegram identity/profile bootstrap is complete. Re-read the
-    // equipped R-HOLD skin now, even if initFarm ran earlier before userId existed.
-    try{ restoreRholdSkinLocalV19(); void loadRholdSkinV19().catch(()=>{}); }catch(_){ }
-    if(!bootData){
-      setBootWelcome({identified:false});
-      setBootState('ПРОФИЛЬ НЕ ЗАГРУЖЕН · ПОВТОРИТЕ ВХОД',10);
-      let retry=document.getElementById('resellAuthContinue');
-      if(retry){
-        retry.hidden=false;
-        retry.disabled=false;
-        retry.textContent='ПОВТОРИТЬ ПОДТВЕРЖДЕНИЕ В TELEGRAM';
-      }else{
-        retry=document.getElementById('resellBootRetryBtn');
-        if(!retry){
-          retry=document.createElement('button');
-          retry.id='resellBootRetryBtn';
-          retry.type='button';
-          retry.textContent='ПОВТОРИТЬ ЗАГРУЗКУ';
-          retry.style.cssText='display:block;margin:14px auto 0;padding:13px 18px;border:1px solid rgba(255,255,255,.55);border-radius:12px;background:#f2f2f2;color:#111;font:800 11px Montserrat,sans-serif;letter-spacing:1px;cursor:pointer;position:relative;z-index:20;pointer-events:auto;';
-          const bootState=$('#bootStateText');
-          const bootRoot=bootState?.closest('.boot-state') || bootState?.parentElement;
-          if(bootRoot) bootRoot.insertAdjacentElement('afterend',retry);
-        }
-        retry.hidden=false;
-        retry.onclick=()=>{retry.disabled=true;retry.textContent='ПЕРЕЗАПУСК…';window.location.reload();};
+    let launchProfile=null;
+    if(userId && !launchAuthFailed){
+      try{
+        launchProfile=await loadLaunchBootstrap();
+        bootData=launchProfile;
+      }catch(error){
+        console.error('[BOOT] lightweight profile context failed:',error?.message||error);
+        setBootState('НЕ УДАЛОСЬ ПОЛУЧИТЬ ДАННЫЕ АККАУНТА',100);
+        showToast('Не удалось загрузить данные аккаунта. Проверь соединение и повтори вход.');
       }
-      console.error('[BOOT] Launch blocked: authenticated profile was not loaded. No guest session will be started.');
+    }
+
+    if(!launchProfile){
+      if(launchAuthFailed){showLaunchAuthError();}
+      else{
+        const retry=document.getElementById('resellBootRetryBtn')||document.createElement('button');
+        retry.id='resellBootRetryBtn';
+        retry.type='button';
+        retry.textContent='ПОВТОРИТЬ ЗАГРУЗКУ';
+        retry.style.cssText='display:block;margin:14px auto 0;padding:13px 18px;border:1px solid rgba(255,255,255,.55);border-radius:12px;background:#f2f2f2;color:#111;font:800 11px Montserrat,sans-serif;letter-spacing:1px;cursor:pointer;position:relative;z-index:20;pointer-events:auto;';
+        retry.onclick=()=>{retry.disabled=true;retry.textContent='ПЕРЕЗАПУСК…';window.location.reload();};
+        const bootRoot=$('#bootStateText')?.closest('.boot-state')||$('#bootStateText')?.parentElement;
+        if(bootRoot && !retry.isConnected) bootRoot.insertAdjacentElement('afterend',retry);
+        retry.hidden=false;
+      }
       return;
     }
+
     setBootWelcome({identified:true});
-    async function showPersonalAdminMessage(){
-      try{
-        if(!userId)return;
-        const r=await apiFetch(`${API_BASE}/player/${encodeURIComponent(userId)}/admin-message?t=${Date.now()}`,{cache:'no-store'},1);
-        if(!r.ok)return;
-        const d=await r.json().catch(()=>({})); const m=d?.message; if(!m?.id||!m?.message)return;
-        openModal('Сообщение администрации',`<div class="resell-personal-message"><div class="resell-personal-message-kicker">RESSELL · ADMIN</div><div class="resell-personal-message-title">ЛИЧНОЕ СООБЩЕНИЕ</div><div class="resell-personal-message-body">${esc(String(m.message))}</div><div class="resell-personal-message-meta">Администрация RESSELL · ${formatTime(m.created_at)}</div><button class="admin-btn primary resell-personal-message-btn" id="resellPersonalMessageRead">ПОНЯТНО</button></div>`);
-        let adminMessageReadPromise=null;
-        const markAdminMessageRead=()=>{
-          if(!adminMessageReadPromise) adminMessageReadPromise=(async()=>{
-            try{await apiFetch(`${API_BASE}/player/${encodeURIComponent(userId)}/admin-message/${encodeURIComponent(m.id)}/read`,{method:'POST',headers:telegramAuthHeaders({'Content-Type':'application/json'}),body:'{}'},2);}catch(err){console.warn('Admin message read acknowledgement failed:',err);}
-          })();
-          return adminMessageReadPromise;
-        };
-        document.getElementById('resellPersonalMessageRead')?.addEventListener('click',async()=>{await markAdminMessageRead();closeModal();},{once:true});
-        modalClose?.addEventListener('click',markAdminMessageRead,{once:true});
-        modal?.addEventListener('click',event=>{if(event.target===modal)void markAdminMessageRead();},{once:true});
-        // The player has now received the message; acknowledge it immediately so an old notice cannot loop on every launch.
-        void markAdminMessageRead();
-      }catch(_){ }
-    }
-    try{ setTimeout(()=>showLatestResellUpdate().catch(()=>{}), 700); }catch(_){}
-    // Personal admin notices are secondary and must not delay the game launch.
-    void showPersonalAdminMessage().catch(()=>{});
-    const sequence=runLaunchSequence();
-    await sequence;
-    // Make sure slow endpoints do not keep a player behind the splash forever.
-    if(!bootData && !launchAuthFailed){ setBootState('ВОССТАНАВЛИВАЕМ СЕССИЮ',96); await new Promise(r=>setTimeout(r,260)); }
-    const firstRun=Boolean(bootData && (bootData.registration_complete===false || bootData.registration_required===true));
+    try{localStorage.setItem('resell_custom_update_seen_2026_09_20_v2','1');}catch(_){ }
+    const firstRun=Boolean(launchProfile.registration_complete===false || launchProfile.registration_required===true);
     if(firstRun) registrationRequired=false;
+    await runLaunchSequence();
     await finishLaunch({firstRun});
-    if(userId && profileData && profileData.registration_complete!==false && profileData.registration_required!==true){
-      // Removed legacy event announcement; do not surface Vice City in the client.
-      // FUN EXTRA is not launched automatically on app entry; it must not interrupt registration or first launch.
-    }
+
+    // Hydrate the full game profile only after the splash has been removed.
+    // The result may contain large inventories/passive-income calculations;
+    // none of that work is part of authentication or city selection.
+    scheduleCityIdleWork(()=>{
+      try{restoreRholdSkinLocalV19();void loadRholdSkinV19().catch(()=>{});}catch(_){ }
+      void loadProfile({silent:true,allowBootstrapFallback:false}).then(data=>{
+        if(data && data.profile_version!=='bootstrap'){
+          bootData=data;
+          try{bindEngagement();}catch(_){ }
+          scheduleResellCitySync('hydrated-profile');
+          void attachIncomingReferral().catch(()=>{});
+          void fetchReferralData().then(()=>updateReferralCard()).catch(()=>updateReferralCard());
+        }
+      }).catch(error=>console.warn('[BOOT] background profile hydration failed:',error?.message||error));
+    },2200);
+
+    window.setTimeout(()=>{try{showLatestResellUpdate().catch(()=>{});}catch(_){ }},1100);
+    // Secondary notices are not allowed to delay the main screen.
+    window.setTimeout(()=>{
+      if(!userId)return;
+      apiFetch(`${API_BASE}/player/${encodeURIComponent(userId)}/admin-message?t=${Date.now()}`,{cache:'no-store'},1)
+        .then(async r=>{
+          if(!r.ok)return;
+          const d=await r.json().catch(()=>({})),m=d?.message;
+          if(!m?.id||!m?.message)return;
+          openModal('Сообщение администрации',`<div class="resell-personal-message"><div class="resell-personal-message-kicker">RESSELL · ADMIN</div><div class="resell-personal-message-title">ЛИЧНОЕ СООБЩЕНИЕ</div><div class="resell-personal-message-body">${esc(String(m.message))}</div><div class="resell-personal-message-meta">Администрация RESSELL · ${formatTime(m.created_at)}</div><button class="admin-btn primary resell-personal-message-btn" id="resellPersonalMessageRead">ПОНЯТНО</button></div>`);
+          const mark=()=>apiFetch(`${API_BASE}/player/${encodeURIComponent(userId)}/admin-message/${encodeURIComponent(m.id)}/read`,{method:'POST',headers:telegramAuthHeaders({'Content-Type':'application/json'}),body:'{}'},1).catch(()=>{});
+          document.getElementById('resellPersonalMessageRead')?.addEventListener('click',async()=>{await mark();closeModal();},{once:true});
+          void mark();
+        }).catch(()=>{});
+    },2200);
+
   })();
   setInterval(() => { if (!launchSequenceActive && document.visibilityState === 'visible') void loadProfile({silent:true}); }, 60000);
   // Asset confiscation is server-authoritative. A lightweight refresh keeps an online
