@@ -4289,26 +4289,40 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .dubai-assets-grid .main-tyc
       showLaunchAuthError();
       return;
     }
+
+    // Close the blocking splash before running ANY city-specific or optional
+    // UI work. Dubai card synchronization can touch a large DOM tree; it must
+    // never run in the same task that dismisses the launch screen.
     setBootState('ГОТОВО',100);
-    await new Promise(r=>setTimeout(r,360));
+    launchSequenceActive=false;
+    launchFinished=true;
     const splash=$('#bootSplash');
-    if(splash){splash.classList.add('is-done');splash.setAttribute('aria-hidden','true');}
+    if(splash){
+      splash.classList.add('is-done');
+      splash.setAttribute('aria-hidden','true');
+      // Explicit visibility fallback for Telegram iOS WebView transition bugs.
+      splash.style.opacity='0';
+      splash.style.visibility='hidden';
+      splash.style.pointerEvents='none';
+    }
     document.body.classList.remove('resell-booting');
-    launchSequenceActive=false; launchFinished=true;
-    try{applyResellCityMode(profileData?.resell_city);}catch(cityError){console.warn('[DUBAI] post-launch city apply skipped',cityError);}
-    if(userId) void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
-    await new Promise(r=>setTimeout(r,260));
+
+    // Defer all optional work until the browser has had a chance to paint the
+    // actual RESSELL screen. Keep the authoritative city value from profileData.
+    requestAnimationFrame(()=>{
+      window.setTimeout(()=>{
+        try{applyResellCityMode(profileData?.resell_city);}catch(cityError){console.warn('[DUBAI] post-launch city apply skipped',cityError);}
+        if(userId) void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
+      },80);
+    });
+
     // Registration is allowed ONLY after a successful authenticated profile
     // response explicitly says that registration is required. Never infer it
     // from missing bootData.
     if(firstRun && bootData){
       if(!registrationRequired) openRegistration();
     } else if(userId){
-      // Новичковое обучение отключено. Показываем анонс новых авто после входа.
-      setTimeout(()=>showUltraVipDropAnnouncement(),420);
-    }
-    if(userId && !profileData?.admin_recovery_mode){
-      /* TEMP SINGLE-MODE: Dubai progress/relocation checks disabled. */
+      window.setTimeout(()=>showUltraVipDropAnnouncement(),900);
     }
   }
 
