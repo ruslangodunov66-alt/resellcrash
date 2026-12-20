@@ -4332,6 +4332,9 @@ body:not(.resell-booting){touch-action:pan-y}
     // actual RESSELL screen. Keep the authoritative city value from profileData.
     // Apply the lightweight city flag immediately after launch; defer only visual assets.
     try{applyResellCityMode(profileData?.resell_city);}catch(cityError){console.warn('[DUBAI] post-launch city apply skipped',cityError);}
+    // The minimal city endpoint is authoritative and independent from profile
+    // serialization, so a slow/recovered full profile cannot hide Dubai.
+    void resolveResellCityIndependently();
     requestAnimationFrame(()=>{
       if(userId) void probeAdminAccess(userId).catch(()=>{isAdmin=false;$('#adminBtn')?.classList.remove('visible');});
     });
@@ -7454,7 +7457,9 @@ async function initFarm(){
   // Dubai state/relocation is lazy and never runs as part of login.
   function scheduleDubaiPostBootTasks(){ return false; }
   function applyResellCityMode(cityValue){
-    if(!launchFinished || !profileData || profileData.temporary_profile_recovery) return false;
+    // City is an independent server flag. It must not depend on the heavy
+    // profile payload or be disabled by the temporary profile recovery shell.
+    if(!launchFinished) return false;
     if(typeof cityValue!=='string' || !cityValue.trim()) return false;
     const cityKey=isDubaiCity(cityValue)?'dubai':'ordinary';
     const changed=resellCityModeApplied!==cityKey;
@@ -7478,7 +7483,7 @@ async function initFarm(){
     }
     if(cityKey==='dubai' && !document.hidden){
       const preload=()=>{
-        if(launchFinished && isDubaiCity(profileData?.resell_city)) void preloadDubaiBackground();
+        if(launchFinished && resellCityModeApplied==='dubai') void preloadDubaiBackground();
       };
       if(typeof window.requestIdleCallback==='function') window.requestIdleCallback(preload,{timeout:2500});
       else window.setTimeout(preload,1800);
@@ -7487,6 +7492,37 @@ async function initFarm(){
   }
   window.isDubaiCity=isDubaiCity;
   window.__resellApplyCityMode=applyResellCityMode;
+
+  let cityModeRequestInFlight=null;
+  async function resolveResellCityIndependently(){
+    if(!userId) return false;
+    if(cityModeRequestInFlight) return cityModeRequestInFlight;
+    cityModeRequestInFlight=(async()=>{
+      try{
+        const response=await apiFetch(
+          `${API_BASE}/profile/${encodeURIComponent(userId)}/city?t=${Date.now()}`,
+          {method:'GET',cache:'no-store',timeoutMs:5000},
+          1
+        );
+        if(!response.ok) throw new Error(`CITY_HTTP_${response.status}`);
+        const payload=await response.json();
+        if(payload?.success!==true || typeof payload.city!=='string') throw new Error('CITY_RESPONSE_INVALID');
+        // Keep the lightweight city flag on the profile object for existing UI
+        // readers, without replacing or fabricating any account data.
+        if(profileData && typeof profileData==='object') profileData.resell_city=payload.city;
+        if(window.profileData && typeof window.profileData==='object') window.profileData.resell_city=payload.city;
+        applyResellCityMode(payload.city);
+        console.info('[CITY] independent city flag applied:',payload.city);
+        return true;
+      }catch(error){
+        console.warn('[CITY] independent lookup failed:',error?.message||error);
+        return false;
+      }finally{
+        cityModeRequestInFlight=null;
+      }
+    })();
+    return cityModeRequestInFlight;
+  }
 
 
   // Dubai welcome walkthrough: account-wide completion is stored by the backend.
