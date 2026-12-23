@@ -23629,9 +23629,9 @@ main.app{
 @media(prefers-reduced-motion:reduce){#snowMonopolyApp .snowcatch-item{animation-duration:var(--fall,1.8s)!important;}#snowMonopolyApp .snowcatch-stage:before{animation:none!important;}}
 </style>
 <script id="snow-catch-js-v1">
-(()=>{'use strict';const app=document.getElementById('snowMonopolyApp');if(!app||window.__snowCatchInit)return;window.__snowCatchInit=true;const $=id=>document.getElementById(id);let active=false,score=0,lives=3,left=60,timer=0,spawner=0,bombSpawner=0,soundOn=true,ctx=null,items=new Set(),lastSpawn=0,ended=false;const stage=$('snowCatchStage');
+(()=>{'use strict';const app=document.getElementById('snowMonopolyApp');if(!app||window.__snowCatchInit)return;window.__snowCatchInit=true;const $=id=>document.getElementById(id);let active=false,score=0,lives=3,left=60,timer=0,spawner=0,bombSpawner=0,soundOn=true,ctx=null,items=new Set(),lastSpawn=0,ended=false,fallFrame=0,roundStartedAt=0;const stage=$('snowCatchStage');
 const lowEndDevice=(()=>{try{const c=Number(navigator.hardwareConcurrency)||4,m=Number(navigator.deviceMemory)||0,save=!!(navigator.connection&&navigator.connection.saveData),reduced=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;return c<=4||(m>0&&m<=3)||save||reduced}catch(_){return false}})();
-const maxActiveItems=16; // Identical gameplay density on iOS and Android.
+const maxActiveItems=20; // Spawn capacity is managed by game logic, not CSS animation events.
 if(lowEndDevice)document.documentElement.classList.add('resell-low-end');
 const SNOW_CATCH_API='https://resellgame.bothost.tech';let serverSessionId='',starting=false;
 const snowCoinSvg=(gold=false)=>`<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><linearGradient id="sc-metal-${gold?'g':'s'}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${gold?'#fff5b8':'#ffffff'}"/><stop offset=".28" stop-color="${gold?'#ffd45b':'#dff8ff'}"/><stop offset=".62" stop-color="${gold?'#d18a16':'#83b5c8'}"/><stop offset="1" stop-color="${gold?'#fff0a0':'#f8ffff'}"/></linearGradient><radialGradient id="sc-core-${gold?'g':'s'}"><stop stop-color="${gold?'#fff8d2':'#f8ffff'}"/><stop offset="1" stop-color="${gold?'#d99b24':'#9bc8d7'}"/></radialGradient></defs><circle cx="32" cy="32" r="29" fill="#07121b" opacity=".42"/><circle cx="32" cy="30" r="27" fill="url(#sc-metal-${gold?'g':'s'})" stroke="${gold?'#fff0a4':'#f2ffff'}" stroke-width="2"/><circle cx="32" cy="30" r="21.5" fill="url(#sc-core-${gold?'g':'s'})" stroke="${gold?'#b87916':'#5f9bad'}" stroke-width="1.5"/><circle cx="32" cy="30" r="17.5" fill="none" stroke="#ffffff" stroke-opacity=".65" stroke-width="1"/><path d="M32 16v28M20 23l24 14M20 37l24-14M32 16l-4 5m4-5 4 5M32 44l-4-5m4 5 4-5M20 23l6 1m-6-1 2 6m22 8-6-1m6 1-2-6M20 37l6-1m-6 1 2-6m22-8-6 1m6-1-2 6" fill="none" stroke="${gold?'#9b6416':'#39788c'}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><circle cx="23" cy="20" r="3" fill="#fff" opacity=".8"/></svg>`;
@@ -23648,7 +23648,54 @@ function audio(freq=520,duration=.08,type='sine',volume=.035){if(!soundOn)return
 function update(){ $('snowCatchScore').textContent=score;$('snowCatchTime').textContent=left;$('snowCatchLives').textContent='♥'.repeat(lives)+'♡'.repeat(3-lives);$('snowCatchProgress').style.transform=`scaleX(${left/60})`;}
 function floatText(x,y,text){const el=document.createElement('span');el.className='snowcatch-float';el.textContent=text;const h=stage.clientHeight;el.style.left=Math.max(42,Math.min(stage.clientWidth-42,x))+'px';el.style.top=Math.max(30,Math.min(h-34,y))+'px';stage.append(el);setTimeout(()=>el.remove(),650)}
 function removeItem(el){items.delete(el);el.remove()}
-function spawn(kind){if(!active||ended||items.size>=maxActiveItems)return;const el=document.createElement('button');el.type='button';el.className='snowcatch-item '+kind;el.setAttribute('aria-label',kind==='bomb'?'Бомба':'Snow Coin');const gold=kind==='coin'&&Math.random()<.25;const value=gold?3:1;el.innerHTML=kind==='bomb'?snowBombSvg:snowCoinSvg(gold);if(gold)el.classList.add('gold');const x=8+Math.random()*84;el.style.left=x+'%';const duration=(kind==='bomb'?2.25:2.4)+Math.random()*.38;el.style.setProperty('--fall',duration+'s');el.style.setProperty('--fall-distance',(stage.clientHeight+140)+'px');stage.append(el);items.add(el);let caught=false;const collect=e=>{if(e){e.preventDefault();e.stopPropagation()}if(caught||ended||!app.classList.contains('open')||!stage.classList.contains('is-playing'))return;if(!active)active=true;caught=true;el.disabled=true;el.classList.add('caught');const r=el.getBoundingClientRect(),sr=stage.getBoundingClientRect();const feedbackX=r.left-sr.left-stage.clientLeft+(r.width/2);const feedbackY=r.top-sr.top-stage.clientTop+(r.height/2);if(kind==='bomb'){lives=Math.max(0,lives-1);audio(115,.22,'sawtooth',.06);try{navigator.vibrate?.(28)}catch(_){}}else{const gained=Math.min(value,250-score);score+=gained;audio(gold?980:710,.09,'triangle',gold?.06:.04);try{navigator.vibrate?.(gold?18:10)}catch(_){}}update();setTimeout(()=>removeItem(el),190);if(lives<=0)finish('Жизни закончились');else if(score>=250)finish('Собраны все 250 Snow Coins')};el.addEventListener('pointerdown',collect,{passive:false});el.addEventListener('click',collect);el.addEventListener('animationend',()=>removeItem(el));}
+function runFalls(now){
+ if(!active||ended){fallFrame=0;return;}
+ const height=Math.max(1,stage.clientHeight);
+ for(const el of [...items]){
+  const born=Number(el.dataset.born||now),life=Number(el.dataset.life||2400);
+  const progress=Math.min(1,Math.max(0,(now-born)/life));
+  const y=-58+(height+140)*progress;
+  el.style.transform=`translate3d(-50%,${y.toFixed(1)}px,0)`;
+  if(progress>=1)removeItem(el);
+ }
+ fallFrame=requestAnimationFrame(runFalls);
+}
+function spawn(kind){
+ if(!active||ended||items.size>=maxActiveItems)return;
+ const el=document.createElement('button');el.type='button';
+ el.className='snowcatch-item '+kind;el.setAttribute('aria-label',kind==='bomb'?'Бомба':'Snow Coin');
+ const gold=kind==='coin'&&Math.random()<.25;const value=gold?3:1;
+ el.innerHTML=kind==='bomb'?snowBombSvg:snowCoinSvg(gold);
+ if(gold)el.classList.add('gold');
+ const x=8+Math.random()*84;
+ el.style.left=x+'%';el.style.top='-58px';
+ el.style.animation='none';el.style.transition='none';
+ el.style.transform='translate3d(-50%,0,0)';
+ const life=(kind==='bomb'?2600:2850)+Math.random()*450;
+ el.dataset.born=String(performance.now());el.dataset.life=String(life);
+ stage.append(el);items.add(el);
+ let caught=false;
+ const collect=e=>{
+  if(e){e.preventDefault();e.stopPropagation();}
+  if(caught||ended||!active||!app.classList.contains('open')||!stage.classList.contains('is-playing'))return;
+  caught=true;el.disabled=true;el.classList.add('caught');
+  const r=el.getBoundingClientRect(),sr=stage.getBoundingClientRect();
+  if(kind==='bomb'){
+   lives=Math.max(0,lives-1);audio(115,.22,'sawtooth',.06);
+   try{navigator.vibrate?.(28)}catch(_){}
+  }else{
+   const gained=Math.min(value,250-score);score+=gained;
+   audio(gold?980:710,.09,'triangle',gold?.06:.04);
+   try{navigator.vibrate?.(gold?18:10)}catch(_){}
+  }
+  update();
+  setTimeout(()=>removeItem(el),190);
+  if(lives<=0)finish('Жизни закончились');
+  else if(score>=250)finish('Собраны все 250 Snow Coins');
+ };
+ el.addEventListener('pointerdown',collect,{passive:false});
+ el.addEventListener('click',collect);
+}
 function clearItems(){for(const el of [...items])removeItem(el)}
 async function start(){
 if(active||starting)return;
@@ -23662,12 +23709,12 @@ try{
  clearInterval(timer);clearInterval(spawner);clearInterval(bombSpawner);clearItems();
  active=true;ended=false;score=0;lives=3;
  const duration=Math.max(1,Number(started.duration)||60);
- startAt=Number(started.started_at||Math.floor(Date.now()/1000))*1000;
- left=Math.max(0,duration-Math.max(0,Math.floor((Date.now()-startAt)/1000)));update();
+ roundStartedAt=performance.now();
+ left=duration;update();
  $('snowCatchOverlay').hidden=true;stage.classList.add('is-playing');stage.style.visibility='visible';
- $('snowCatchHint').textContent='ЛОВИ МОНЕТЫ · ИЗБЕГАЙ БОМБ';startButton.textContent='ИГРАТЬ ЕЩЁ';audio(620,.12,'sine');
+ $('snowCatchHint').textContent='ЛОВИ МОНЕТЫ · ИЗБЕГАЙ БОМБ';startButton.textContent='ИГРАТЬ ЕЩЁ';audio(620,.12,'sine');if(fallFrame)cancelAnimationFrame(fallFrame);fallFrame=requestAnimationFrame(runFalls);
  if(left<=0){finish('Время раунда вышло');return;}
- timer=setInterval(()=>{if(!active||ended)return;left=Math.max(0,duration-Math.floor((Date.now()-startAt)/1000));update();if(left<=0)finish('Время вышло');},1000);
+ timer=setInterval(()=>{if(!active||ended)return;left=Math.max(0,duration-Math.floor((performance.now()-roundStartedAt)/1000));update();if(left<=0)finish('Время вышло');},1000);
  spawner=setInterval(()=>{if(active&&!ended&&score<250)spawn('coin')},145);
  bombSpawner=setInterval(()=>{if(active&&!ended)spawn('bomb')},2800);
  spawn('coin');setTimeout(()=>{if(active&&!ended)spawn('coin')},220);
@@ -23677,7 +23724,7 @@ try{
 }finally{starting=false;startButton.disabled=false;}
 }
 let startAt=0;
-function stop(clear=true){active=false;clearInterval(timer);clearInterval(spawner);clearInterval(bombSpawner);timer=spawner=bombSpawner=0;stage.classList.remove('is-playing');if(clear)clearItems()}
+function stop(clear=true){active=false;clearInterval(timer);clearInterval(spawner);clearInterval(bombSpawner);timer=spawner=bombSpawner=0;if(fallFrame){cancelAnimationFrame(fallFrame);fallFrame=0;}stage.classList.remove('is-playing');if(clear)clearItems()}
 async function finish(reason){if(ended)return;ended=true;stop(false);clearItems();$('snowCatchOverlayTitle').textContent=score>=250?'250 SNOW COINS!':lives<=0?'БУМ! ТРИ ЖИЗНИ ПОТРАЧЕНЫ':'РАУНД ОКОНЧЕН';$('snowCatchOverlayText').textContent=`${reason}. Проверяем результат на сервере…`;$('snowCatchStart').textContent='ИГРАТЬ ЕЩЁ';$('snowCatchOverlay').hidden=false;$('snowCatchHint').textContent='РЕЗУЛЬТАТ РАУНДА';audio(score>=50?780:260, .28,score>=50?'triangle':'sawtooth',.045);try{const tg=await waitTelegramIdentity();if(!tg||!serverSessionId)throw new Error('Не найдена активная сессия раунда');const result=await snowApi('/games/snow-catch/finish',{tg_id:tg,session_id:serverSessionId,score,lives_left:lives});$('snowCatchOverlayText').textContent=`${reason}. Собрано ${score} Snow Coins. На серверный счёт начислено: ${result.reward}. Всего Snow Coins: ${result.snow_coins}.`;}catch(err){$('snowCatchOverlayText').textContent=`${reason}. Локальный результат: ${score}. Не удалось сохранить награду: ${err.message||'ошибка сервера'}.`;}}
 $('snowMonopolyOpen')?.addEventListener('click',open);$('snowmClose')?.addEventListener('click',close);$('snowCatchStart')?.addEventListener('click',start);$('snowCatchExit')?.addEventListener('click',close);$('snowCatchSound')?.addEventListener('click',()=>{soundOn=!soundOn;$('snowCatchSound').textContent='ЗВУК: '+(soundOn?'ВКЛ':'ВЫКЛ');if(soundOn)audio(600,.08)});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&app.classList.contains('open'))close()});
 
@@ -26010,6 +26057,26 @@ body.dubai-mode #resellHomeMoney #mainAssetsSection .main-tycoon-card>img{
   overflow: visible !important;
   padding-bottom: calc(18px + env(safe-area-inset-bottom)) !important;
 }
+</style>
+
+
+<style id="snow-catch-android-gameplay-stability-v4">
+/* Falling objects and their lifetime are driven by the game clock, not WebView CSS animation events. */
+#snowMonopolyApp .snowcatch-item{
+  animation:none!important;
+  transition:none!important;
+  top:-58px!important;
+  will-change:transform;
+  transform:translate3d(-50%,0,0);
+  backface-visibility:hidden;
+  -webkit-backface-visibility:hidden;
+}
+#snowMonopolyApp .snowcatch-item.caught{
+  animation:snowcatch-premium-pop .19s cubic-bezier(.16,.8,.25,1) forwards!important;
+  pointer-events:none!important;
+}
+#snowMonopolyApp .snowcatch-stage{overflow:hidden!important;position:relative!important;}
+#snowMonopolyApp .snowcatch-stage-message[hidden]{display:none!important;}
 </style>
 
 </body>
