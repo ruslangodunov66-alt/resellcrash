@@ -11146,7 +11146,7 @@ async function initFarm(){
     [/^Не удалось (.*)$/,'Failed to $1'],
     [/^Ошибка$/,'Error'],
     [/^Пока никого нет\./,'No friends yet.'],
-    [/^\+(\d+(?:[.,]\d+)?) XP$/,'+$1 XP'],
+    [/^\+(\d+(?:[.,]\d+)*) XP$/,'+$1 XP'],
     [/^ТЫ$/,'YOU'],[/^ДРУГ$/,'FRIEND'],[/^НИЧЬЯ$/,'DRAW'],[/^В ИГРЕ$/,'IN GAME'],[/^РЕМОНТ…$/,'REPAIRING…'],[/^ПОКУПКА…$/,'BUYING…'],[/^ЗАЧИСЛЕНИЕ…$/,'CREDITING…'],[/^ДОБАВЛЕНИЕ…$/,'ADDING…']
   ];
   const t=s=>{
@@ -26326,87 +26326,25 @@ body.dubai-mode #dubaiUsdMode{display:flex!important;position:relative;z-index:4
 #dubaiUsdMode .dum-switch:disabled{opacity:.55}
 </style>
 <script id="resell-dubai-usd-mode">
-(()=>{
-'use strict';
-if(window.__resellDubaiUsdModeV3)return;window.__resellDubaiUsdModeV3=true;
-const API='https://resellgame.bothost.tech';
-let mode='RUB',rate=0,initialized=false,requestBusy=false,observer=null;
-const original=new WeakMap(),rendered=new WeakMap();
-const $=s=>document.querySelector(s);
-const core=()=>window.__resellCoreV26||{};
+(()=>{'use strict';if(window.__resellDubaiUsdModeV4)return;window.__resellDubaiUsdModeV4=true;
+const API='https://resellgame.bothost.tech';let mode='RUB',rate=0,started=false,loading=false,observer=null,queued=false;
+const $=s=>document.querySelector(s),core=()=>window.__resellCoreV26||{},orig=new WeakMap(),drawn=new WeakMap(),attrOrig=new WeakMap(),attrDrawn=new WeakMap();
 const uid=()=>String(core().getUserId?.()||window.userId||window.telegramUserId||window.Telegram?.WebApp?.initDataUnsafe?.user?.id||'').trim();
 const isDubai=()=>!!document.body?.classList.contains('dubai-mode');
-const compact=n=>{const a=Math.abs(n),s=n<0?'−':'';if(a>=1e9)return s+'$'+(a/1e9).toLocaleString('en-US',{maximumFractionDigits:2})+'B';if(a>=1e6)return s+'$'+(a/1e6).toLocaleString('en-US',{maximumFractionDigits:2})+'M';if(a>=1e3)return s+'$'+(a/1e3).toLocaleString('en-US',{maximumFractionDigits:2})+'K';return s+'$'+a.toLocaleString('en-US',{maximumFractionDigits:2});};
-function toUsd(text){
- if(mode!=='USD'||!text||(!text.includes('₽')&&!/руб\.?/i.test(text)))return text;
- return text.replace(/(-?\s*\d[\d\s\u00a0\u202f]*(?:[.,]\d+)?)\s*(млрд|млн|тыс\.?)?\s*(?:₽|руб\.?)/gi,(all,num,unit)=>{
-  let v=Number(String(num).replace(/[\s\u00a0\u202f]/g,'').replace(',','.'));if(!Number.isFinite(v)||!rate)return all;
-  const u=String(unit||'').toLowerCase();if(u.startsWith('млрд'))v*=1e9;else if(u.startsWith('млн'))v*=1e6;else if(u.startsWith('тыс'))v*=1e3;
-  return compact(v/rate);
- });
-}
-function processText(n){
- if(!n||n.nodeType!==3||n.parentElement?.closest('#dubaiUsdMode'))return;
- const now=n.nodeValue||'',prev=rendered.get(n);let base=original.get(n);
- if(base===undefined||now!==prev)base=now;
- const out=toUsd(base);original.set(n,base);rendered.set(n,out);if(now!==out)n.nodeValue=out;
-}
-function scan(root=document.body){
- if(!root)return;
- const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);while(w.nextNode())processText(w.currentNode);
-}
-function paint(){
- if(!isDubai()){$('#dubaiUsdMode')?.remove();return;}
- const balance=$('.balance');if(!balance)return;
- let el=$('#dubaiUsdMode');
- if(!el){
-  el=document.createElement('div');el.id='dubaiUsdMode';
-  el.innerHTML='<div class="dum-copy"><span class="dum-kicker">DUBAI PRIVATE FINANCE</span><b class="dum-title">Валюта отображения</b><small class="dum-rate" id="dubaiUsdRate">Загрузка курса…</small></div><button class="dum-switch" type="button" aria-label="Переключить валюту"><span class="dum-rub">₽ RUB</span><span class="dum-usd">$ USD</span></button>';
-  balance.appendChild(el);
-  el.querySelector('button').addEventListener('click',()=>changeMode(mode==='USD'?'RUB':'USD'));
- }
- el.style.display='flex';el.dataset.mode=mode;
- const rateLabel=$('#dubaiUsdRate');if(rateLabel)rateLabel.textContent=rate?`1 USD = ${rate.toFixed(4)} ₽ · курс ЦБ РФ`:'Загружаем официальный курс…';
-}
-async function api(method='GET',body){
- const id=uid(),c=core();if(!id)throw new Error('Не удалось определить Telegram ID');
- if(typeof c.apiFetch!=='function')throw new Error('Защищённое соединение ещё запускается');
- const opts={method,cache:'no-store',timeoutMs:8000};
- if(body)opts.body=JSON.stringify(body);
- const res=await c.apiFetch(`${API}/dubai/currency/${encodeURIComponent(id)}`,opts,1);
- const data=await res.json().catch(()=>({}));
- if(!res.ok||data.success===false)throw new Error(data.error||`HTTP ${res.status}`);
- return data;
-}
-async function load(){
- if(!isDubai()||requestBusy)return;requestBusy=true;
- try{const d=await api();mode=d.mode==='USD'?'USD':'RUB';rate=Number(d.usd_rub)||rate;paint();document.documentElement.dataset.resellCurrency=mode;scan();}
- catch(e){console.warn('[DUBAI USD] state load:',e.message);paint();}
- finally{requestBusy=false;}
-}
-async function changeMode(next){
- const b=$('#dubaiUsdMode button');if(b)b.disabled=true;
- try{const d=await api('POST',{mode:next});mode=d.mode==='USD'?'USD':'RUB';rate=Number(d.usd_rub)||rate;document.documentElement.dataset.resellCurrency=mode;paint();scan();core().showToast?.(mode==='USD'?'Включено отображение в долларах':'Включено отображение в рублях');}
- catch(e){core().showToast?.(e.message||'Не удалось переключить валюту');console.error('[DUBAI USD]',e);}
- finally{if(b)b.disabled=false;}
-}
-function boot(){
- if(isDubai()){paint();if(!initialized){initialized=true;load();}}
- else{$('#dubaiUsdMode')?.remove();}
-}
-function start(){
- boot();
- observer=new MutationObserver(records=>{
-  let shouldBoot=false,added=[];
-  for(const r of records){if(r.type==='attributes'&&r.target===document.body)shouldBoot=true;if(r.type==='childList')r.addedNodes.forEach(n=>{if(n.nodeType===1)added.push(n);});}
-  if(shouldBoot)boot();
-  if(isDubai())added.forEach(n=>{if(n.matches?.('.balance')||n.querySelector?.('.balance'))paint();else scan(n);});
- });
- if(document.body)observer.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']});
- let attempts=0;const retry=setInterval(()=>{attempts++;boot();if(attempts>=60||initialized)clearInterval(retry);},500);
-}
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
-})();
+function num(s){s=String(s||'').replace(/[\s\u00a0\u202f₽$]/g,'');let c=s.lastIndexOf(','),d=s.lastIndexOf('.');if(c>=0&&d>=0){if(c>d)s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'')}else if(c>=0)s=s.length-c-1<=2?s.replace(',','.'):s.replace(/,/g,'');else if(d>=0&&s.length-d-1>2)s=s.replace(/\./g,'');return Number(s)}
+function fmt(v){let a=Math.abs(v),p=v<0?'−':'';if(a>=1e12)return p+'$'+(a/1e12).toLocaleString('en-US',{maximumFractionDigits:2})+'T';if(a>=1e9)return p+'$'+(a/1e9).toLocaleString('en-US',{maximumFractionDigits:2})+'B';if(a>=1e6)return p+'$'+(a/1e6).toLocaleString('en-US',{maximumFractionDigits:2})+'M';if(a>=1e3)return p+'$'+(a/1e3).toLocaleString('en-US',{maximumFractionDigits:2})+'K';return p+'$'+a.toLocaleString('en-US',{maximumFractionDigits:2})}
+function convert(s){if(mode!=='USD'||!rate||!s||(!s.includes('₽')&&!/руб\.?/i.test(s)))return s;const mult=u=>{u=String(u||'').toLowerCase();return u.startsWith('млрд')?1e9:u.startsWith('млн')?1e6:u.startsWith('тыс')?1e3:1};let x=s.replace(/(-?\s*\d[\d\s\u00a0\u202f]*(?:[.,]\d+)*)\s*(млрд|млн|тыс\.?)?\s*[–—-]\s*(-?\s*\d[\d\s\u00a0\u202f]*(?:[.,]\d+)*)\s*(млрд|млн|тыс\.?)?\s*(₽|руб\.?)/gi,(all,a,ua,b,ub)=>{let n1=num(a)*mult(ua),n2=num(b)*mult(ub);return Number.isFinite(n1)&&Number.isFinite(n2)?fmt(n1/rate)+'–'+fmt(n2/rate):all});return x.replace(/(-?\s*\d[\d\s\u00a0\u202f]*(?:[.,]\d+)*)\s*(млрд|млн|тыс\.?)?\s*(₽|руб\.?)/gi,(all,n,u)=>{let v=num(n)*mult(u);return Number.isFinite(v)?fmt(v/rate):all})}
+function textNode(n){if(!n||n.nodeType!==3||n.parentElement?.closest('#dubaiUsdMode'))return;let cur=n.nodeValue||'',prev=drawn.get(n),base=orig.get(n);if(base===undefined||cur!==prev)base=cur;let next=convert(base);orig.set(n,base);drawn.set(n,next);if(cur!==next)n.nodeValue=next}
+function element(el){if(!el||el.nodeType!==1||el.closest?.('#dubaiUsdMode'))return;for(let a of ['title','aria-label','placeholder','data-original-title'])if(el.hasAttribute(a)){let cur=el.getAttribute(a),prev=attrDrawn.get(el)?.[a],base=attrOrig.get(el)?.[a];if(base===undefined||cur!==prev)base=cur;let next=convert(base),o=attrOrig.get(el)||{},d=attrDrawn.get(el)||{};o[a]=base;d[a]=next;attrOrig.set(el,o);attrDrawn.set(el,d);if(cur!==next)el.setAttribute(a,next)}}
+function scan(root=document.body){if(!root)return;if(root.nodeType===3){textNode(root);return}if(root.nodeType===1)element(root);let w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);while(w.nextNode())textNode(w.currentNode);root.querySelectorAll?.('input,textarea,[title],[aria-label],[placeholder],[data-original-title]').forEach(element)}
+function schedule(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;if(isDubai())scan()})}
+function paint(){if(!isDubai()){$('#dubaiUsdMode')?.remove();return}let box=$('.balance');if(!box)return;let el=$('#dubaiUsdMode');if(!el){el=document.createElement('div');el.id='dubaiUsdMode';el.innerHTML='<div class="dum-copy"><span class="dum-kicker">DUBAI PRIVATE FINANCE</span><b class="dum-title">Валюта отображения</b><small class="dum-rate" id="dubaiUsdRate">Загрузка курса…</small></div><button class="dum-switch" type="button" aria-label="Переключить валюту"><span class="dum-rub">₽ RUB</span><span class="dum-usd">$ USD</span></button>';box.appendChild(el);el.querySelector('button').addEventListener('click',()=>setMode(mode==='USD'?'RUB':'USD'))}el.style.display='flex';el.dataset.mode=mode;let label=$('#dubaiUsdRate');if(label)label.textContent=rate?`1 USD = ${rate.toFixed(4)} ₽ · курс ЦБ РФ`:'Курс временно недоступен'}
+async function call(method='GET',body){let id=uid(),c=core();if(!id)throw Error('Telegram ID не определён');if(typeof c.apiFetch!=='function')throw Error('Защищённая сессия ещё запускается');let opt={method,cache:'no-store',headers:{'Accept':'application/json','Content-Type':'application/json'}};if(body)opt.body=JSON.stringify(body);let r=await c.apiFetch(`${API}/dubai/currency/${encodeURIComponent(id)}`,opt,2),d=await r.json().catch(()=>({}));if(!r.ok||!d.success)throw Error(d.error||`Ошибка сервера ${r.status}`);return d}
+async function load(){if(!isDubai()||loading)return;loading=true;try{let d=await call();mode=d.mode==='USD'?'USD':'RUB';rate=Number(d.usd_rub)||0;paint();document.documentElement.dataset.resellCurrency=mode;scan()}catch(e){console.warn('[DUBAI USD]',e);paint()}finally{loading=false}}
+async function setMode(next){let b=$('#dubaiUsdMode button');if(b)b.disabled=true;try{let d=await call('POST',{mode:next});mode=d.mode==='USD'?'USD':'RUB';rate=Number(d.usd_rub)||rate;document.documentElement.dataset.resellCurrency=mode;paint();scan();core().showToast?.(mode==='USD'?'Включено отображение в долларах':'Включено отображение в рублях')}catch(e){core().showToast?.(e.message||'Не удалось переключить валюту');console.error('[DUBAI USD]',e)}finally{if(b)b.disabled=false}}
+function boot(){if(isDubai()){paint();if(!started){started=true;load()}}else $('#dubaiUsdMode')?.remove()}
+function start(){boot();observer=new MutationObserver(rs=>{for(let r of rs){if(r.type==='attributes'&&r.target===document.body)boot();if(r.type==='childList'&&isDubai())schedule();if(r.type==='characterData'&&isDubai())textNode(r.target)}});if(document.body)observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class']});let n=0,t=setInterval(()=>{n++;boot();if(n>=60||started)clearInterval(t)},500)}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();})();
 </script>
 
 </body>
