@@ -5117,6 +5117,38 @@ body:not(.resell-booting){touch-action:pan-y}
     return resellAuthBootstrapPromise;
   }
 
+  // User-triggered login self-test. It refreshes stale local bearers, waits for
+  // Telegram's real signed initData, uses the secure /start challenge only when
+  // direct validation is unavailable, then verifies access to the real profile
+  // bootstrap endpoint. It never trusts initDataUnsafe as proof of identity.
+  async function runResellLoginSelfTest(){
+    clearStoredResellSession();
+    try{localStorage.removeItem(RESELL_AUTH_PENDING_KEY);}catch(_){ }
+    const raw=await waitForTelegramInitData(10000);
+    const signedUid=getSignedTelegramUserId(raw)||signedUserIdFromInit(raw);
+    const liveUid=String(window.Telegram?.WebApp?.initDataUnsafe?.user?.id||'').trim();
+    const wanted=signedUid||liveUid||String(userId||'').trim();
+    if(!wanted) throw new Error('Telegram не передал аккаунт. Закрой Mini App и открой его кнопкой бота.');
+    const session=await ensureResellServerSession(raw||'',wanted);
+    const uid=resellSessionUserId(session);
+    if(!uid||uid!==wanted) throw new Error('Сервер выдал сессию для другого Telegram ID.');
+    const checkUrl=new URL(`${API_BASE}/profile/bootstrap/${encodeURIComponent(uid)}`,location.href);
+    checkUrl.searchParams.set('t',String(Date.now()));
+    checkUrl.searchParams.set('resell_session',session);
+    const response=await fetchAuthBootstrap(checkUrl.href,{
+      method:'GET',
+      headers:{'Accept':'application/json','X-Resell-Session':session,'Authorization':'Bearer '+session}
+    },15000);
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||data?.success!==true){
+      const reason=data?.error||data?.detail||`Проверка профиля вернула HTTP ${response.status}`;
+      throw Object.assign(new Error(reason),{status:response.status||0,authBootstrap:true});
+    }
+    setStoredResellSession(session);
+    userId=uid;telegramUserId=uid;isOwner=String(uid)===ADMIN_OWNER_ID;
+    return {uid,data};
+  }
+
   async function apiFetch(url, options={}, attempts=2){
     let lastError=null;
     // Transactional actions such as supplier purchases may need longer than
@@ -10622,26 +10654,46 @@ async function initFarm(){
     if(!bootData){
       setBootWelcome({identified:false});
       setBootState('ПРОФИЛЬ НЕ ЗАГРУЖЕН · ПОВТОРИТЕ ВХОД',10);
-      let retry=document.getElementById('resellAuthContinue');
-      if(retry){
-        retry.hidden=false;
-        retry.disabled=false;
-        retry.textContent='ПОВТОРИТЬ ПОДТВЕРЖДЕНИЕ В TELEGRAM';
-      }else{
-        retry=document.getElementById('resellBootRetryBtn');
-        if(!retry){
-          retry=document.createElement('button');
-          retry.id='resellBootRetryBtn';
-          retry.type='button';
-          retry.textContent='ПОВТОРИТЬ ЗАГРУЗКУ';
-          retry.style.cssText='display:block;margin:14px auto 0;padding:13px 18px;border:1px solid rgba(255,255,255,.55);border-radius:12px;background:#f2f2f2;color:#111;font:800 11px Montserrat,sans-serif;letter-spacing:1px;cursor:pointer;position:relative;z-index:20;pointer-events:auto;';
-          const bootState=$('#bootStateText');
-          const bootRoot=bootState?.closest('.boot-state') || bootState?.parentElement;
-          if(bootRoot) bootRoot.insertAdjacentElement('afterend',retry);
-        }
-        retry.hidden=false;
-        retry.onclick=()=>{retry.disabled=true;retry.textContent='ПЕРЕЗАПУСК…';window.location.reload();};
+      const previousAuthButton=document.getElementById('resellAuthContinue');
+      if(previousAuthButton) previousAuthButton.hidden=true;
+      let retry=document.getElementById('resellBootRetryBtn');
+      if(!retry){
+        retry=document.createElement('button');
+        retry.id='resellBootRetryBtn';
+        retry.type='button';
+        retry.style.cssText='display:block;margin:14px auto 0;padding:13px 18px;border:1px solid rgba(255,255,255,.55);border-radius:12px;background:#f2f2f2;color:#111;font:800 11px Montserrat,sans-serif;letter-spacing:1px;cursor:pointer;position:relative;z-index:20;pointer-events:auto;';
+        const bootState=$('#bootStateText');
+        const bootRoot=bootState?.closest('.boot-state') || bootState?.parentElement;
+        if(bootRoot) bootRoot.insertAdjacentElement('afterend',retry);
       }
+      retry.hidden=false;
+      retry.disabled=false;
+      retry.textContent='ТЕСТОВЫЙ ВХОД · ПОВТОРИТЬ';
+      retry.onclick=async()=>{
+        retry.disabled=true;
+        retry.textContent='ПРОВЕРЯЕМ TELEGRAM…';
+        try{
+          setBootState('ПРОВЕРЯЕМ ПОДПИСЬ TELEGRAM',12);
+          const result=await runResellLoginSelfTest();
+          setBootState('TELEGRAM ПОДТВЕРЖДЁН · ЗАГРУЖАЕМ АККАУНТ',30);
+          const session=getStoredResellSession();
+          const fresh=await fetchAuthBootstrap(`${API_BASE}/profile/bootstrap/${encodeURIComponent(result.uid)}?t=${Date.now()}&resell_session=${encodeURIComponent(session)}`,{
+            method:'GET',headers:{'Accept':'application/json','X-Resell-Session':session,'Authorization':'Bearer '+session}
+          },15000);
+          const profile=await fresh.json().catch(()=>({}));
+          if(!fresh.ok||profile?.success!==true) throw new Error(profile?.error||`Профиль не загрузился (HTTP ${fresh.status})`);
+          profileData=profile;window.profileData=profile;window.__resellProfileData=profile;bootData=profile;
+          setBootWelcome({identified:true});
+          setBootState('ВХОД УСПЕШЕН · ОТКРЫВАЕМ RESSELL',100);
+          window.setTimeout(()=>window.location.reload(),350);
+        }catch(error){
+          console.error('[RESSELL AUTH TEST] failed:',error?.message||error);
+          const message=String(error?.message||'Неизвестная ошибка').slice(0,150);
+          setBootState(`ВХОД НЕ ПРОШЁЛ · ${message}`,12);
+          retry.disabled=false;
+          retry.textContent='ПОВТОРИТЬ ТЕСТОВЫЙ ВХОД';
+        }
+      };
       console.error('[BOOT] Launch blocked: authenticated profile was not loaded. No guest session will be started.');
       return;
     }
