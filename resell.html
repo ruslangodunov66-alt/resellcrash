@@ -3262,6 +3262,8 @@ body:not(.resell-booting){touch-action:pan-y}
 @media(max-width:390px){.dubai-games-hero{padding:13px}.dubai-games-revenue b{font-size:17px}.dubai-games-title h2{font-size:15px}.dubai-game-task{gap:7px;padding:9px}.dubai-game-task>button{min-width:58px}.dubai-pairs-grid{gap:6px}.dubai-pair-tile{border-radius:10px}}
 
 .dubai-parking-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.dubai-parking-grid button{display:grid;gap:7px;padding:9px;border:1px solid rgba(215,181,111,.17);border-radius:13px;background:linear-gradient(145deg,rgba(215,181,111,.075),rgba(255,255,255,.02));text-align:left}.dubai-parking-bay{display:flex;align-items:center;justify-content:center;height:58px;border:1px dashed rgba(215,181,111,.35);border-radius:8px;background:repeating-linear-gradient(90deg,transparent 0 23%,rgba(255,255,255,.035) 23% 24%)}.dubai-parking-bay i{display:grid;place-items:center;height:30px;border-radius:7px;background:rgba(215,181,111,.15);color:#e8d1a2;font-size:19px;font-style:normal}.dubai-parking-grid b{color:#ead9b9;font:900 7px/1 Montserrat,sans-serif}.dubai-parking-grid small{color:#948a77;font:750 6.5px/1.3 Nunito,sans-serif}
+
+.dubai-action-stage{display:grid;gap:12px;padding:14px;border:1px solid rgba(215,181,111,.18);border-radius:16px;background:linear-gradient(145deg,rgba(215,181,111,.07),rgba(255,255,255,.015));text-align:center}.dubai-action-counter{color:#d9bd87;font:950 10px Montserrat,sans-serif;letter-spacing:.08em}.dubai-action-parcel,.dubai-action-box{display:grid;justify-items:center;gap:7px;min-height:108px;padding:16px;border:1px solid rgba(215,181,111,.25);border-radius:14px;background:rgba(215,181,111,.08);color:#f1dfbd;font:900 25px Montserrat,sans-serif}.dubai-action-parcel b,.dubai-action-box b{font:950 10px Montserrat,sans-serif}.dubai-action-parcel small,.dubai-action-box small{color:#a99b83;font:700 9px Nunito,sans-serif}.dubai-action-parcel.is-held{border-color:#e4c27e;transform:scale(.97);background:rgba(215,181,111,.17)}.dubai-action-box:disabled{opacity:.42}.dubai-action-arrow{color:#d8bd8b;font-size:22px}.dubai-action-icon{font-size:58px}.dubai-fuel-panel{display:grid;gap:15px;padding:18px;border:1px solid rgba(215,181,111,.2);border-radius:16px;background:linear-gradient(145deg,rgba(215,181,111,.08),rgba(255,255,255,.015));text-align:center}.dubai-fuel-plane{font-size:70px}.dubai-fuel-gauge{text-align:left}.dubai-fuel-gauge>div{display:flex;justify-content:space-between;color:#d9bd87;font:900 9px Montserrat,sans-serif}.dubai-fuel-gauge>i{display:block;height:13px;margin-top:8px;overflow:hidden;border-radius:20px;background:rgba(255,255,255,.1)}.dubai-fuel-gauge em{display:block;width:0;height:100%;border-radius:20px;background:linear-gradient(90deg,#9c7941,#f0d69b);transition:width .1s}.dubai-fuel-handle{touch-action:none;user-select:none;min-height:52px;border:1px solid rgba(215,181,111,.35);border-radius:12px;background:linear-gradient(120deg,#8c6b37,#c7a568);color:#17130d;font:950 10px Montserrat,sans-serif}.dubai-fuel-handle.is-fueling{filter:brightness(1.18);transform:scale(.985)}.dubai-fuel-panel>small{color:#a99b83;font:700 8px Nunito,sans-serif}.dubai-action-parcel:disabled,.dubai-action-box:disabled{opacity:.5}
 </style>
 
 </head>
@@ -8556,6 +8558,16 @@ async function initFarm(){
     body.innerHTML=renderAvitoChat(chat);
     requestAnimationFrame(()=>{body.scrollTop=savedTop;requestAnimationFrame(()=>{body.scrollTop=savedTop;});});
   };
+  let dubaiFuelHoldTimer=null,dubaiFuelHoldValue=0;
+  modalBody.addEventListener('pointerdown',e=>{
+    const btn=e.target.closest('[data-dubai-fuel]');if(!btn||btn.disabled||dubaiFuelHoldTimer)return;
+    e.preventDefault();try{btn.setPointerCapture(e.pointerId);}catch(_){}
+    btn.classList.add('is-fueling');dubaiFuelHoldValue=0;
+    dubaiFuelHoldTimer=setInterval(()=>{dubaiFuelHoldValue=Math.min(100,dubaiFuelHoldValue+3);const fill=modalBody.querySelector('#dubaiFuelFill'),pct=modalBody.querySelector('#dubaiFuelPercent');if(fill)fill.style.width=dubaiFuelHoldValue+'%';if(pct)pct.textContent=dubaiFuelHoldValue+'%';if(dubaiFuelHoldValue>=100){clearInterval(dubaiFuelHoldTimer);dubaiFuelHoldTimer=null;btn.disabled=true;submitDubaiTaskAnswer('done');}},70);
+  });
+  const stopDubaiFuelHold=()=>{if(dubaiFuelHoldTimer){clearInterval(dubaiFuelHoldTimer);dubaiFuelHoldTimer=null;const btn=modalBody.querySelector('[data-dubai-fuel]');if(btn)btn.classList.remove('is-fueling');}};
+  modalBody.addEventListener('pointerup',stopDubaiFuelHold);modalBody.addEventListener('pointercancel',stopDubaiFuelHold);modalBody.addEventListener('lostpointercapture',stopDubaiFuelHold);
+
   modalBody.addEventListener('click',async(e)=>{
     const unlockClose=e.target.closest('[data-avito-unlock-close]'); if(unlockClose){e.target.closest('[data-avito-unlock-overlay]')?.remove();return;}
     const reviewOpen=e.target.closest('[data-avito-reviews]'); if(reviewOpen){avitoEditing=true;openModal('Avito',renderAvitoReviews());return;}
@@ -8851,7 +8863,15 @@ async function initFarm(){
     dubaiGameState={task,selected:[],pairs:[],revealed:[],sortIndex:0};
     const shellStart=`<div class="dubai-game-screen"><button class="dubai-games-back" type="button" data-dubai-task-list>‹ К ЗАДАНИЯМ</button><div class="dubai-game-top"><span>${esc(dubaiTaskData?.icon||'✦')} DUBAI MINI GAME</span><small>${esc(task.title||'Задание')}</small></div><h2>${esc(c.prompt||'Выполни задание')}</h2><p>${esc(c.instruction||'Выполни мини-игру')}</p>`;
     let body='';
-    if(c.mode==='pairs'){
+    if(c.mode==='action'){
+      if(c.action_type==='parcel'){
+        body=`<div class="dubai-action-stage"><div class="dubai-action-counter" id="dubaiActionCounter">ПОСЫЛКА 1 / ${Number(c.target||3)}</div><button type="button" class="dubai-action-parcel" data-dubai-action-parcel>${esc(c.emoji||'📦')}<b>ЗАБРАТЬ ПОСЫЛКУ</b><small>Нажми, чтобы поднять коробку</small></button><div class="dubai-action-arrow">↓</div><button type="button" class="dubai-action-box" data-dubai-action-box disabled>▣<b>ЯЩИК ОТПРАВКИ</b><small>Положить посылку</small></button></div>`;
+      }else if(c.action_type==='fuel'){
+        body=`<div class="dubai-fuel-panel"><div class="dubai-fuel-plane">✈️</div><div class="dubai-fuel-gauge"><div><span>ТОПЛИВНЫЙ БАК</span><b id="dubaiFuelPercent">0%</b></div><i><em id="dubaiFuelFill"></em></i></div><button type="button" class="dubai-fuel-handle" data-dubai-fuel>⛽ ЗАЖМИ И ЗАПРАВЬ</button><small>Удерживай кнопку, пока бак не заполнится</small></div>`;
+      }else{
+        body=`<div class="dubai-action-stage"><div class="dubai-action-icon">${esc(c.emoji||'✦')}</div><div class="dubai-action-counter" id="dubaiActionCounter">ОПЕРАЦИЯ 0 / ${Number(c.target||1)}</div><button type="button" class="dubai-action-parcel" data-dubai-action-simple><b>ВЫПОЛНИТЬ ДЕЙСТВИЕ</b><small>Нажми, чтобы выполнить операцию</small></button></div>`;
+      }
+    }else if(c.mode==='pairs'){
       body=`<div class="dubai-pairs-grid">${(c.tiles||[]).map(tile=>`<button type="button" class="dubai-pair-tile" data-dubai-pair="${esc(tile.id)}" aria-label="Карточка">?</button>`).join('')}</div><div class="dubai-game-hint" id="dubaiGameHint">Открой две карточки. Найди все четыре пары.</div>`;
     }else if(c.mode==='sequence'){
       body=`<div class="dubai-sequence-preview" id="dubaiSequencePreview"><small>ЗАПОМНИ ПОСЛЕДОВАТЕЛЬНОСТЬ</small><div>${(c.preview_sequence||[]).map(x=>`<b>${esc(x)}</b>`).join('')}</div><span>Запоминай…</span></div><div class="dubai-sequence-input" id="dubaiSequenceInput" hidden><small>ПОВТОРИ ПО ПОРЯДКУ</small><div class="dubai-sequence-progress" id="dubaiSequenceProgress">0 / ${(c.preview_sequence||[]).length}</div><div class="dubai-sequence-options">${(c.options||[]).map(x=>`<button type="button" data-dubai-sequence="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`;
@@ -8947,6 +8967,12 @@ async function initFarm(){
     const start=e.target.closest('[data-dubai-start-task]');
     if(start){const task=(dubaiTaskData?.tasks||[]).find(t=>Number(t.id)===Number(start.dataset.dubaiStartTask));if(task){haptic('light');renderDubaiGameScreen(task);}return;}
     if(!dubaiGameState)return;
+    const actionParcel=e.target.closest('[data-dubai-action-parcel]');
+    if(actionParcel){dubaiGameState.parcelHeld=true;actionParcel.classList.add('is-held');const box=modalBody.querySelector('[data-dubai-action-box]');if(box)box.disabled=false;return;}
+    const actionBox=e.target.closest('[data-dubai-action-box]');
+    if(actionBox&&dubaiGameState.parcelHeld){dubaiGameState.parcelHeld=false;dubaiGameState.actionCount=(dubaiGameState.actionCount||0)+1;const target=Number(dubaiGameState.task.challenge.target||3);const counter=modalBody.querySelector('#dubaiActionCounter');const parcel=modalBody.querySelector('[data-dubai-action-parcel]');actionBox.disabled=true;if(counter)counter.textContent=`ОТПРАВЛЕНО ${dubaiGameState.actionCount} / ${target}`;if(parcel){parcel.classList.remove('is-held');parcel.innerHTML=`📦<b>СЛЕДУЮЩАЯ ПОСЫЛКА</b><small>Нажми, чтобы поднять коробку</small>`;}if(dubaiGameState.actionCount>=target)submitDubaiTaskAnswer('done');return;}
+    const actionSimple=e.target.closest('[data-dubai-action-simple]');
+    if(actionSimple){actionSimple.disabled=true;actionSimple.classList.add('is-working');const target=Number(dubaiGameState.task.challenge.target||1);let n=0;const tick=()=>{n++;const counter=modalBody.querySelector('#dubaiActionCounter');if(counter)counter.textContent=`ВЫПОЛНЕНО ${n} / ${target}`;if(n>=target)submitDubaiTaskAnswer('done');else setTimeout(tick,450);};setTimeout(tick,350);return;}
     const pair=e.target.closest('[data-dubai-pair]');if(pair){revealDubaiPair(String(pair.dataset.dubaiPair));return;}
     const seq=e.target.closest('[data-dubai-sequence]');
     if(seq){const state=dubaiGameState;state.selected.push(String(seq.dataset.dubaiSequence));const target=(state.task.challenge.preview_sequence||[]).length;const progress=modalBody.querySelector('#dubaiSequenceProgress');if(progress)progress.textContent=`${state.selected.length} / ${target}`;modalBody.querySelectorAll('[data-dubai-sequence]').forEach(b=>b.disabled=true);if(state.selected.length>=target)submitDubaiTaskAnswer(state.selected);else modalBody.querySelectorAll('[data-dubai-sequence]').forEach(b=>b.disabled=false);return;}
