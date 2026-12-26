@@ -4969,7 +4969,7 @@ body:not(.resell-booting){touch-action:pan-y}
   // one-time challenge. The bot confirms the challenge using message.from_user.id;
   // the browser never gets to choose or assert the authenticated Telegram ID.
   let resellAuthBootstrapPromise=null;
-  const RESELL_AUTH_PENDING_KEY='resell_auth_challenge_v1';
+  const RESELL_AUTH_PENDING_KEY='resell_auth_challenge_v2';
   function signedUserIdFromInit(raw){
     try{const q=new URLSearchParams(String(raw||''));const u=JSON.parse(q.get('user')||'{}');const id=String(u?.id||'').trim();return /^\d+$/.test(id)?id:'';}catch(_){return '';}
   }
@@ -5007,10 +5007,21 @@ body:not(.resell-booting){touch-action:pan-y}
   async function bootstrapViaTelegramChallenge(wanted){
     let pending=readPendingResellAuth();
     if(!pending){
-      const cr=await fetchAuthBootstrap(`${API_BASE}/auth/resell/challenge`,{method:'GET',headers:{'Accept':'application/json'}},9000);
-      const cd=await cr.json().catch(()=>({}));
-      if(!cr.ok||!cd?.success||!cd?.nonce||!cd?.browser_key||!cd?.bot_url){
-        throw Object.assign(new Error('Не удалось создать безопасный запрос входа в Telegram'),{status:cr.status||401,authBootstrap:true});
+      let cr=null, cd={};
+      let challengeError=null;
+      // Busy event traffic must not turn one transient 502/timeout into a dead login.
+      for(let attempt=0;attempt<4;attempt++){
+        try{
+          cr=await fetchAuthBootstrap(`${API_BASE}/auth/resell/challenge`,{method:'GET',headers:{'Accept':'application/json'}},12000);
+          cd=await cr.json().catch(()=>({}));
+          if(cr.ok&&cd?.success&&cd?.nonce&&cd?.browser_key&&cd?.bot_url){challengeError=null;break;}
+          challengeError=Object.assign(new Error(cd?.error||'Сервер авторизации временно занят'),{status:cr.status||503,authBootstrap:true});
+          if(cr.status&&cr.status<500&&cr.status!==429) break;
+        }catch(error){challengeError=error;}
+        if(attempt<3) await new Promise(r=>setTimeout(r,700*(attempt+1)));
+      }
+      if(challengeError||!cr?.ok||!cd?.success||!cd?.nonce||!cd?.browser_key||!cd?.bot_url){
+        throw Object.assign(new Error('Сервер авторизации временно занят. Повтори вход через несколько секунд.'),{status:challengeError?.status||cr?.status||503,authBootstrap:true});
       }
       pending={nonce:String(cd.nonce),browser_key:String(cd.browser_key),bot_url:String(cd.bot_url),expires_at:Date.now()+Math.max(1000,Number(cd.expires_in||300))*1000,opened:false};
       savePendingResellAuth(pending);
@@ -5062,8 +5073,15 @@ body:not(.resell-booting){touch-action:pan-y}
     const deadline=Math.min(Number(pending.expires_at)||Date.now(),Date.now()+90000);
     while(Date.now()<deadline){
       const pollUrl=`${API_BASE}/auth/resell/poll/${encodeURIComponent(pending.nonce)}?browser_key=${encodeURIComponent(pending.browser_key)}`;
-      const pr=await fetchAuthBootstrap(pollUrl,{method:'GET',headers:{'Accept':'application/json'}},7000);
-      const pd=await pr.json().catch(()=>({}));
+      let pr=null, pd={};
+      try{
+        pr=await fetchAuthBootstrap(pollUrl,{method:'GET',headers:{'Accept':'application/json'}},10000);
+        pd=await pr.json().catch(()=>({}));
+      }catch(error){
+        // Network saturation / a worker restart is transient; keep polling until the challenge expires.
+        await new Promise(r=>setTimeout(r,1400));
+        continue;
+      }
       if(pr.ok&&pd?.success&&pd.status==='ready'&&pd.session){
         const token=String(pd.session),uid=resellSessionUserId(token),returnedUid=String(pd.tg_id||'');
         if(!uid||!returnedUid||uid!==returnedUid||(wanted&&uid!==wanted)){
@@ -5080,7 +5098,11 @@ body:not(.resell-booting){touch-action:pan-y}
         try{localStorage.removeItem(RESELL_AUTH_PENDING_KEY);}catch(_){}
         action.disabled=false;
         action.textContent='ПОВТОРИТЬ ПОДТВЕРЖДЕНИЕ';
-        throw Object.assign(new Error('Запрос безопасного входа истёк. Открой RESSELL заново.'),{status:401,authBootstrap:true});
+        throw Object.assign(new Error(pd.status==='missing'?'Запрос входа был перезапущен сервером. Нажми подтверждение ещё раз.':'Запрос безопасного входа истёк. Повтори подтверждение.'),{status:401,authBootstrap:true});
+      }
+      if(!pr.ok&&(!pr.status||pr.status>=500||pr.status===429)){
+        await new Promise(r=>setTimeout(r,1400));
+        continue;
       }
       await new Promise(r=>setTimeout(r,1200));
     }
