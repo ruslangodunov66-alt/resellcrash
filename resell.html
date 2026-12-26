@@ -7537,22 +7537,27 @@ async function initFarm(){
     await renderMainDubaiProgress();
     setTimeout(()=>renderMainDubaiProgress(),1400);
     setTimeout(()=>renderMainDubaiProgress(),3600);
+    // The progress card alone is not a relocation: once the server confirms
+    // eligibility, explicitly open the confirmation flow after the app is ready.
+    // Force a fresh state so a pre-boot cached wealth value cannot hide the offer.
+    setTimeout(()=>{ void checkDubaiRelocation(true); },650);
   }
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden && launchFinished && userId && !isDubaiCity(profileData?.resell_city)){
       void renderMainDubaiProgress();
     }
   });
-  async function checkDubaiRelocation(){
-    if(!userId)return;
+  async function checkDubaiRelocation(forceRefresh=false){
+    if(!userId || window.__resellDubaiMovePromptOpen)return;
     try{
-      const d=await loadDubaiState();
+      const d=await loadDubaiState(Boolean(forceRefresh));
       if(isDubaiCity(d.city)){maybeShowDubaiWelcomeGuide(d);maybeShowDubaiBusinessUpdate(d);return;}
       if(!d.eligible)return;
+      window.__resellDubaiMovePromptOpen=true;
       openModal('ПЕРЕЕЗД В ДУБАЙ',`<div class="dubai-hub"><div class="dubai-hub-hero"><small>НОВАЯ ГЛАВА RESSELL</small><h2>Ваш следующий уровень — Дубай</h2><p>Стоимость ваших активов превышает 60 млрд ₽. Переезд бесплатный: старые активы сохраняются, но после переезда каталог обычного города сменится дубайским.</p></div><div class="tycoon-stat-grid"><div class="tycoon-stat"><b>${number(d.asset_wealth)} ₽</b><span>СТОИМОСТЬ ИМУЩЕСТВА</span></div><div class="tycoon-stat"><b>0 ₽</b><span>СТОИМОСТЬ ПЕРЕЕЗДА</span></div></div><button class="tycoon-btn primary" id="dubaiMoveConfirm" style="width:100%;padding:15px">ПЕРЕЕХАТЬ БЕСПЛАТНО</button><button class="tycoon-btn" id="dubaiMoveLater" style="width:100%;margin-top:8px">ПОЗЖЕ</button></div>`);
-      modalBody?.querySelector('#dubaiMoveConfirm')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='ГОТОВИМ ПЕРЕЕЗД…';try{await tycoonFetch(`/dubai/move/${encodeURIComponent(userId)}`,{method:'POST',body:'{}'});dubaiStateCache=null;dubaiStateCacheAt=0;void preloadDubaiBackground();document.body.classList.add('dubai-mode');showToast('Добро пожаловать в Дубай!');if(modalClose)modalClose.click();await renderTycoon().catch(()=>{});const dubaiState=await loadDubaiState().catch(()=>null);maybeShowDubaiWelcomeGuide(dubaiState);}catch(err){showToast(err.message||'Переезд не выполнен');b.disabled=false;b.textContent='ПЕРЕЕХАТЬ БЕСПЛАТНО'}});
-      modalBody?.querySelector('#dubaiMoveLater')?.addEventListener('click',()=>{if(modalClose)modalClose.click()});
-    }catch(e){console.warn('[DUBAI] state unavailable',e)}
+      modalBody?.querySelector('#dubaiMoveConfirm')?.addEventListener('click',async e=>{const b=e.currentTarget;b.disabled=true;b.textContent='ГОТОВИМ ПЕРЕЕЗД…';try{await tycoonFetch(`/dubai/move/${encodeURIComponent(userId)}`,{method:'POST',body:'{}'});dubaiStateCache=null;dubaiStateCacheAt=0;void preloadDubaiBackground();document.body.classList.add('dubai-mode');showToast('Добро пожаловать в Дубай!');if(modalClose)modalClose.click();window.__resellDubaiMovePromptOpen=false;await renderTycoon().catch(()=>{});const dubaiState=await loadDubaiState().catch(()=>null);maybeShowDubaiWelcomeGuide(dubaiState);}catch(err){showToast(err.message||'Переезд не выполнен');window.__resellDubaiMovePromptOpen=false;b.disabled=false;b.textContent='ПЕРЕЕХАТЬ БЕСПЛАТНО'}});
+      modalBody?.querySelector('#dubaiMoveLater')?.addEventListener('click',()=>{window.__resellDubaiMovePromptOpen=false;if(modalClose)modalClose.click()});
+    }catch(e){window.__resellDubaiMovePromptOpen=false;console.warn('[DUBAI] state unavailable',e)}
   }
 
 
