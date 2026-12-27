@@ -26847,6 +26847,18 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
   #resellCrashOverlay .rc-stage.rc-camera-hit{animation:none}
 }
 
+
+/* CRASH coefficient palette: high-contrast arcade tiers */
+#resellCrashOverlay .rc-multi.rc-tier-cyan{color:#ff718f;text-shadow:0 0 12px rgba(255,83,126,.68),0 0 38px rgba(255,48,100,.42)}
+#resellCrashOverlay .rc-multi.rc-tier-green{color:#b88cff;text-shadow:0 0 12px rgba(177,111,255,.72),0 0 40px rgba(139,74,255,.46)}
+#resellCrashOverlay .rc-multi.rc-tier-gold{color:#64d9ff;text-shadow:0 0 13px rgba(68,205,255,.75),0 0 42px rgba(40,150,255,.48)}
+#resellCrashOverlay .rc-multi.rc-tier-hot{color:#ffd36b;text-shadow:0 0 14px rgba(255,201,83,.82),0 0 46px rgba(255,143,45,.55)}
+#resellCrashOverlay .rc-multi{will-change:contents;color:#ff718f;transition:color .22s ease,text-shadow .22s ease}
+#resellCrashOverlay .rc-rocket{transition:filter .22s ease,opacity .18s ease;will-change:transform}
+#resellCrashOverlay .rc-trail{will-change:transform,width;transition:filter .2s ease}
+@media(prefers-reduced-motion:reduce){
+  #resellCrashOverlay .rc-multi{transition:none}
+}
 </style>
 <script id="resell-crash-game-v1">
 (function(){
@@ -26858,7 +26870,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
   const displayMoney=rub=>currencyMode==='USD'?(Math.max(0,Number(rub)||0)/Math.max(1,currencyRate)).toLocaleString('en-US',{maximumFractionDigits:2})+' $':money(rub)+' ₽';
   const toRub=shown=>Math.round((Number(shown)||0)*(currencyMode==='USD'?currencyRate:1));
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let overlay=null, pollTimer=null, busy=false, state=null, localNow=0, lastStateAt=0, lastFlightSampleAt=0, lastFlightSample=1, flightVisualRate=.28, flightRoundKey=null;
+  let overlay=null, pollTimer=null, busy=false, state=null, localNow=0, lastStateAt=0, lastFlightSampleAt=0, flightRoundKey=null;
   let amountInput=null, autoInput=null, actionBtn=null, stage=null, multiEl=null, statusEl=null, rocketEl=null, trailEl=null, explosionEl=null, animFrame=0, currencyMode='RUB', currencyRate=80, displayMultiplier=1, animationLastFrame=0, explodedRoundId=null, currentMaxBet=50000;
   function uid(){return String(core().getUserId?.()||'');}
   async function api(path,method='GET',body=null){
@@ -26929,15 +26941,16 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     const incomingRound=String(d.round_id??'');
     const incomingMultiplier=Math.max(1,Number(d.multiplier)||1);
     if(d.status==='flying'){
-      if(flightRoundKey!==incomingRound){flightRoundKey=incomingRound;lastFlightSample=incomingMultiplier;lastFlightSampleAt=sampleAt;flightVisualRate=.28;displayMultiplier=incomingMultiplier;}
-      else if(lastFlightSampleAt>0){
-        const sampleDt=Math.max(.12,(sampleAt-lastFlightSampleAt)/1000);
-        const measured=Math.log(incomingMultiplier/Math.max(1,lastFlightSample))/sampleDt;
-        if(Number.isFinite(measured)&&measured>=0)flightVisualRate=Math.max(.06,Math.min(1.65,flightVisualRate*.35+measured*.65));
-        lastFlightSample=incomingMultiplier;lastFlightSampleAt=sampleAt;
+      if(flightRoundKey!==incomingRound){
+        flightRoundKey=incomingRound;
+        displayMultiplier=incomingMultiplier;
       }
+      // Anchor every authoritative server sample to the monotonic browser clock.
+      // The visual curve is calculated continuously between samples; payouts remain server-only.
+      lastFlightSampleAt=sampleAt;
     }else if(d.status==='waiting'){
-      flightRoundKey=null;lastFlightSampleAt=0;lastFlightSample=1;flightVisualRate=.28;
+      flightRoundKey=null;lastFlightSampleAt=0;
+      displayMultiplier=1;
     }
     state=d;lastStateAt=Date.now();localNow=Number(d.server_time||0);
     $('rcBalance').textContent=displayMoney(d.balance);
@@ -26953,16 +26966,14 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
   function animateFlight(timestamp){
     if(!overlay||!overlay.classList.contains('open')){animFrame=0;animationLastFrame=0;return;}
     const now=Number(timestamp)||performance.now();
-    const dt=animationLastFrame?Math.min(.05,Math.max(0,(now-animationLastFrame)/1000)):.016;
     animationLastFrame=now;
     if(state&&state.status==='flying'&&stage&&rocketEl){
-      // Visual-only smooth continuation between authoritative server snapshots.
-      // Cashout, crash point, and all money operations remain server-controlled.
-      const age=Math.max(0,Math.min(.95,(now-lastFlightSampleAt)/1000));
-      const anchor=Math.max(1,Number(state.multiplier)||1);
-      const target=Math.max(displayMultiplier,anchor*Math.exp(flightVisualRate*age));
-      const smoothing=1-Math.exp(-dt*12);
-      displayMultiplier+=(target-displayMultiplier)*smoothing;
+      // Smooth exponential curve from the server's fractional timestamp.
+      // This is presentation only: cashout and crash validation stay server-authoritative.
+      const age=Math.max(0,Math.min(.9,(now-lastFlightSampleAt)/1000));
+      const elapsed=Math.max(0,Number(state.server_time||0)-Number(state.starts_at||0))+age;
+      const target=Math.exp(Math.min(8,elapsed*.12));
+      displayMultiplier=Math.max(displayMultiplier,Math.max(Number(state.multiplier)||1,target));
       const progress=Math.max(0,Math.min(1,Math.log(Math.max(1,displayMultiplier))/Math.log(20)));
       const w=stage.clientWidth||320,h=stage.clientHeight||280;
       const eased=progress*progress*(3-2*progress);
