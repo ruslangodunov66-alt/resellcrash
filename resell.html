@@ -27401,51 +27401,69 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
 
   function drawCanvasFrame(now, dt){
     if (!canvasCtx || !canvas) return;
-    const ctx = canvasCtx, flying = state?.status === 'flying';
-    ctx.clearRect(0,0,800,400);
-    const bg = ctx.createRadialGradient(400,190,35,420,190,560);
-    bg.addColorStop(0,'#0a1420'); bg.addColorStop(.58,'#07101b'); bg.addColorStop(1,'#020407');
-    ctx.fillStyle = bg; ctx.fillRect(0,0,800,400);
-    bgOffset = (bgOffset + (flying ? 38 + visualProgress*170 : 7) * dt) % 80;
-    ctx.strokeStyle = 'rgba(160,205,235,.055)'; ctx.lineWidth = 1;
-    for(let x=0;x<=800;x+=80){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,400);ctx.stroke();}
-    for(let y=-80+bgOffset;y<400;y+=80){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(800,y);ctx.stroke();}
+    const ctx=canvasCtx, W=800, H=400;
+    const status=state?.status || 'waiting';
+    const flying=status==='flying';
+    const crashed=status==='crashed';
+    const rocketY=300;
+    ctx.clearRect(0,0,W,H);
+
+    // Original CRASH scene: dark radial arena, moving grid and twinkling stars.
+    const bg=ctx.createRadialGradient(400,200,100,400,200,500);
+    bg.addColorStop(0,'#0a1420'); bg.addColorStop(1,'#020407');
+    ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+    const speed=flying ? 1+displayMultiplier*.5 : .2;
+    bgOffset=(bgOffset+speed*60*dt)%80;
+    ctx.strokeStyle='rgba(255,255,255,.03)'; ctx.lineWidth=1;
+    for(let x=0;x<W;x+=80){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+    for(let y=(bgOffset%80)-80;y<H;y+=80){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+    ctx.strokeStyle='rgba(255,255,255,.08)';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(0,380);ctx.lineTo(W,380);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(50,0);ctx.lineTo(50,H);ctx.stroke();
+
+    ctx.fillStyle='#fff';
     for(const star of stars){
-      star.y += star.speed * (flying ? 1.7+visualProgress*5 : .42) * dt * 30;
-      if(star.y>404){star.y=-4;star.x=Math.random()*800;}
-      ctx.globalAlpha=.22+.58*(.5+.5*Math.sin(now/650+star.phase)); ctx.fillStyle='#d9f4ff'; ctx.fillRect(star.x,star.y,star.size,star.size);
+      star.y+=star.speed*speed*60*dt;
+      if(star.y>H){star.y=-10;star.x=Math.random()*W;}
+      ctx.globalAlpha=.2+Math.random()*.6;
+      ctx.fillRect(star.x,star.y,star.size,star.size);
     }
     ctx.globalAlpha=1;
-    // The flight curve follows the server multiplier, while the result remains server-authoritative.
-    ctx.beginPath(); ctx.moveTo(35,370); ctx.bezierCurveTo(170,360,250,280,400,200); ctx.bezierCurveTo(540,125,640,75,760,28);
-    ctx.strokeStyle='rgba(68,158,222,.13)'; ctx.lineWidth=2; ctx.setLineDash([4,9]); ctx.stroke(); ctx.setLineDash([]);
-    if(flying || visualProgress>0){
-      const p=Math.max(.012,Math.min(1,visualProgress));
-      ctx.beginPath(); ctx.moveTo(35,370);
-      const steps=Math.max(2,Math.ceil(70*p));
-      for(let i=1;i<=steps;i++){const t=p*i/steps;ctx.lineTo(35+725*t,370-342*Math.pow(t,1.28));}
-      ctx.strokeStyle='#168bff'; ctx.lineWidth=3.5; ctx.shadowBlur=22; ctx.shadowColor='rgba(24,130,255,.9)'; ctx.stroke(); ctx.shadowBlur=0;
+
+    // The curve and rocket motion are driven by the server multiplier, never by a local crash result.
+    const progress=flying?Math.max(.015,Math.min(1,Math.log(Math.max(1,displayMultiplier))/Math.log(20))):visualProgress;
+    if(flying||progress>.015){
+      ctx.strokeStyle='#1882ff';ctx.lineWidth=4;ctx.shadowBlur=25;ctx.shadowColor='rgba(24,130,255,.5)';
+      ctx.beginPath();ctx.moveTo(50,380);
+      for(let t=0;t<=progress;t+=.01){const px=50+t*700,py=380-t*300;ctx.lineTo(px,py);}
+      ctx.stroke();ctx.shadowBlur=0;
     }
-    const p=flying?visualProgress:0;
-    const x=flying?Math.min(735,82+625*p):150;
-    const y=flying?Math.max(65,300-245*Math.pow(p,1.12)):255+Math.sin(now/480)*3;
-    rocketPoint={x,y};
-    if(flying && particles.length<100 && Math.sin(now/37)>.5){
-      particles.push({x:x+(Math.random()-.5)*18,y:y+78,vx:(Math.random()-.5)*25,vy:40+Math.random()*65,life:.8,color:Math.random()>.5?'#5ccfff':'#c5f5ff',size:1.5+Math.random()*3,decay:.9});
+
+    // Exhaust particles: bounded pool for low-end phones.
+    if(flying && particles.length<100 && Math.random()<.42){
+      const angle=-Math.PI/2+(Math.random()-.5)*1.2, velocity=4+Math.random()*12;
+      particles.push({x:400+(Math.random()-.5)*20,y:rocketY+112,vx:Math.cos(angle)*velocity,vy:Math.sin(angle)*velocity-6,life:1,color:'#7dd3fc',size:3+Math.random()*7,decay:.025+Math.random()*.02});
     }
     for(let i=particles.length-1;i>=0;i--){
-      const part=particles[i]; part.x+=part.vx*dt; part.y+=part.vy*dt; part.life-=dt*(part.decay||1); part.vy+=14*dt;
-      if(part.life<=0){particles.splice(i,1);continue;}
-      ctx.globalAlpha=Math.max(0,part.life); ctx.fillStyle=part.color; ctx.shadowBlur=10; ctx.shadowColor=part.color;
-      ctx.beginPath();ctx.arc(part.x,part.y,part.size*Math.max(.2,part.life),0,Math.PI*2);ctx.fill();
+      const part=particles[i];part.x+=part.vx*dt*1.5;part.y+=part.vy*dt*1.5;part.life-=part.decay||.01;part.size*=.98;
+      if(part.life<=0||part.size<.5){particles.splice(i,1);continue;}
+      ctx.globalAlpha=part.life;ctx.fillStyle=part.color;ctx.shadowBlur=25;ctx.shadowColor=part.color;
+      ctx.beginPath();ctx.arc(part.x,part.y,Math.max(part.size,.5),0,Math.PI*2);ctx.fill();
     }
     ctx.globalAlpha=1;ctx.shadowBlur=0;
-    if(state?.status!=='crashed') drawRocket(ctx,x,y,flying?-.22+Math.sin(now/310)*.035:0,1.22,flying);
+
+    // Original composition keeps the rocket centered in the arena; it tilts and bobs in flight.
+    if(!crashed){
+      const tilt=flying?Math.sin(now/300)*.08:Math.sin(now/900)*.012;
+      const bob=flying?Math.sin(now/400)*8:Math.sin(now/500)*2;
+      drawRocket(ctx,400,rocketY+bob,tilt,1.3,flying);
+    }
+
     if(explosionAlpha>0){
-      ctx.fillStyle=`rgba(240,48,67,${explosionAlpha*.22})`;ctx.fillRect(0,0,800,400);
-      ctx.strokeStyle=`rgba(255,112,89,${explosionAlpha})`;ctx.lineWidth=8*explosionAlpha;ctx.shadowBlur=36;ctx.shadowColor='#ff633f';
-      ctx.beginPath();ctx.arc(rocketPoint.x,rocketPoint.y,(1-explosionAlpha)*180+22,0,Math.PI*2);ctx.stroke();ctx.shadowBlur=0;
-      explosionAlpha=Math.max(0,explosionAlpha-dt*1.2);
+      ctx.fillStyle=`rgba(240,48,67,${explosionAlpha*.4})`;ctx.fillRect(0,0,W,H);
+      ctx.shadowBlur=120;ctx.shadowColor='#f03043';ctx.strokeStyle=`rgba(240,48,67,${explosionAlpha})`;
+      ctx.lineWidth=20*explosionAlpha;ctx.beginPath();ctx.arc(400,rocketY,(1-explosionAlpha)*350+120,0,Math.PI*2);ctx.stroke();
+      ctx.shadowBlur=0;explosionAlpha=Math.max(0,explosionAlpha-dt*.7);
     }
   }
 
@@ -27453,9 +27471,9 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     if(String(roundId)===String(explodedRoundId))return;
     explodedRoundId=String(roundId); explosionAlpha=1;
     const palette=['#f03043','#ff9800','#ffeb3b','#ff5722','#ff6f00','#ffcc55','#fff','#65caff'];
-    for(let i=0;i<78;i++){
+    for(let i=0;i<180;i++){
       const angle=Math.random()*Math.PI*2, speed=45+Math.random()*190;
-      particles.push({x:rocketPoint.x,y:rocketPoint.y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed-24,life:.72+Math.random()*.42,color:palette[i%palette.length],size:2+Math.random()*5,decay:.9});
+      particles.push({x:400,y:300,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed-24,life:.72+Math.random()*.42,color:palette[i%palette.length],size:3+Math.random()*8,decay:.9});
     }
     if(particles.length>150)particles=particles.slice(-150);
     stage?.classList.add('crashed','exploding');
@@ -27853,3 +27871,28 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
 @media(prefers-reduced-motion:reduce){#resellCrashOverlay .rocket-area.exploding{animation:none!important}#resellCrashOverlay .multiplier-badge{transition:none!important}}
 </style>
 
+
+<style id="resell-crash-original-scene-v3">
+#resellCrashOverlay .rocket-area{height:clamp(280px,44vh,400px);min-height:280px;border-radius:16px;background:#020407;border:2px solid rgba(140,158,181,.15);box-shadow:inset 0 0 40px rgba(0,0,0,.9)}
+#resellCrashOverlay #crashCanvas{display:block;width:100%;height:100%;}
+#resellCrashOverlay .center-display{top:40%;left:50%;width:100%;transform:translate(-50%,-50%);}
+#resellCrashOverlay .multiplier-badge{font-size:clamp(42px,12vw,56px);font-weight:800;font-style:italic;}
+#resellCrashOverlay .history-list{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex-shrink:0;}
+#resellCrashOverlay .history-item{flex-shrink:0;font-size:13px;padding:6px 14px;border-radius:8px;}
+#resellCrashOverlay .controls-area{padding:15px;border-radius:16px;}
+#resellCrashOverlay .inputs-row{display:flex;gap:10px;align-items:flex-end;}
+#resellCrashOverlay .input-group{flex:1;min-width:0;}
+#resellCrashOverlay .styled-input{padding:16px 10px 16px 35px;font-size:18px;}
+#resellCrashOverlay .auto-checkbox-group{flex:0 0 auto;}
+#resellCrashOverlay .action-btn{min-height:68px;padding:18px 12px;font-size:18px;}
+#resellCrashOverlay .btn-main{font-size:20px;}
+#resellCrashOverlay .btn-sub{font-size:14px;}
+@media(max-width:390px){
+ #resellCrashOverlay .rocket-area{height:clamp(270px,40vh,330px);min-height:270px;}
+ #resellCrashOverlay .inputs-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;}
+ #resellCrashOverlay .auto-checkbox-group{grid-column:1/-1;justify-self:end;}
+ #resellCrashOverlay .styled-input{padding:13px 8px 13px 28px;font-size:16px;}
+ #resellCrashOverlay .action-btn{min-height:62px;padding:14px 8px;}
+}
+@media(max-height:700px){#resellCrashOverlay .rocket-area{height:260px;min-height:260px;}}
+</style>
