@@ -27295,10 +27295,10 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
   window.__resellCrashModuleV2 = true;
 
   const API = 'https://resellgame.bothost.tech';
+  // Fixed to the exact public GitHub commit supplied by the project owner.
   const MUSIC_URLS = [
-    'https://raw.githubusercontent.com/ruslangodunov66-alt/resellcrash/main/Evgeny_Bardyuzha_-_Ant_77516793.mp3',
-    'https://github.com/ruslangodunov66-alt/resellcrash/raw/refs/heads/main/Evgeny_Bardyuzha_-_Ant_77516793.mp3',
-    './Evgeny_Bardyuzha_-_Ant_77516793.mp3'
+    'https://raw.githubusercontent.com/ruslangodunov66-alt/resellcrash/6cb515770149364e9357c66e352f75309b0b0d06/Evgeny_Bardyuzha_-_Ant_77516793.mp3',
+    'https://cdn.jsdelivr.net/gh/ruslangodunov66-alt/resellcrash@6cb515770149364e9357c66e352f75309b0b0d06/Evgeny_Bardyuzha_-_Ant_77516793.mp3'
   ];
   let musicSourceIndex = 0;
   const core = () => window.__resellCoreV26 || {};
@@ -27313,7 +27313,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
   let amountInput = null, autoInput = null, actionBtn = null, stage = null;
   let multiEl = null, statusEl = null, canvas = null, canvasCtx = null, bgMusic = null;
   let soundEnabled = false, currencyMode = 'RUB', currencyRate = 80, currentMaxBet = 50000;
-  let currentBalance = 0, stakeAmountRub = 100, winToastTimer = null, lastWinToastKey = '';
+  let currentBalance = 0, stakeAmountRub = 100, winToastTimer = null, winToastHideTimer = null, lastWinToastKey = '';
   let displayMultiplier = 1, visualProgress = 0, animationLastFrame = 0, animFrame = 0;
   let explodedRoundId = null, explosionAlpha = 0, particles = [], stars = [], bgOffset = 0;
   let rocketPoint = {x: 130, y: 320}, oldBodyOverflow = '', lastError = '', errorUntil = 0;
@@ -27423,13 +27423,14 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
   function initCanvas(){
     if (!canvas) return;
     const dpr = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1));
+    // 4:3 arena: use the whole mobile stage instead of letterboxing a 2:1 canvas.
     canvas.width = Math.round(800 * dpr);
-    canvas.height = Math.round(400 * dpr);
+    canvas.height = Math.round(600 * dpr);
     canvasCtx = canvas.getContext('2d', {alpha:false, desynchronized:true});
     if (!canvasCtx) throw new Error('Браузер не поддерживает графику Crash.');
     canvasCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    stars = Array.from({length:105}, () => ({
-      x:Math.random()*800, y:Math.random()*400, size:.5+Math.random()*1.7,
+    stars = Array.from({length:125}, () => ({
+      x:Math.random()*800, y:Math.random()*600, size:.5+Math.random()*1.7,
       speed:.35+Math.random()*1.5, phase:Math.random()*Math.PI*2
     }));
     particles = [];
@@ -27488,15 +27489,15 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
 
   function drawCanvasFrame(now, dt){
     if (!canvasCtx || !canvas) return;
-    const ctx=canvasCtx, W=800, H=400;
+    const ctx=canvasCtx, W=800, H=600;
     const status=state?.status || 'waiting';
     const flying=status==='flying';
     const crashed=status==='crashed';
-    const rocketY=300;
+    const rocketY=370;
     ctx.clearRect(0,0,W,H);
 
     // Original CRASH scene: dark radial arena, moving grid and twinkling stars.
-    const bg=ctx.createRadialGradient(400,200,100,400,200,500);
+    const bg=ctx.createRadialGradient(400,300,100,400,300,620);
     bg.addColorStop(0,'#0a1420'); bg.addColorStop(1,'#020407');
     ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
     const speed=flying ? 1+displayMultiplier*.5 : .2;
@@ -27505,7 +27506,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     for(let x=0;x<W;x+=80){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
     for(let y=(bgOffset%80)-80;y<H;y+=80){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
     ctx.strokeStyle='rgba(255,255,255,.08)';ctx.lineWidth=2;
-    ctx.beginPath();ctx.moveTo(0,520);ctx.lineTo(W,520);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(0,570);ctx.lineTo(W,570);ctx.stroke();
     ctx.beginPath();ctx.moveTo(50,0);ctx.lineTo(50,H);ctx.stroke();
 
     ctx.fillStyle='#fff';
@@ -27521,15 +27522,15 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     const progress=flying?Math.max(.015,Math.min(1,Math.log(Math.max(1,displayMultiplier))/Math.log(20))):visualProgress;
     if(flying||progress>.015){
       ctx.strokeStyle='#1882ff';ctx.lineWidth=4;ctx.shadowBlur=25;ctx.shadowColor='rgba(24,130,255,.5)';
-      ctx.beginPath();ctx.moveTo(50,380);
-      for(let t=0;t<=progress;t+=.01){const px=50+t*700,py=380-t*300;ctx.lineTo(px,py);}
+      ctx.beginPath();ctx.moveTo(50,560);
+      for(let t=0;t<=progress;t+=.01){const px=50+t*700,py=560-t*440;ctx.lineTo(px,py);}
       ctx.stroke();ctx.shadowBlur=0;
     }
 
     // Exhaust particles: bounded pool for low-end phones.
     if(flying && particles.length<100 && Math.random()<.42){
       const angle=-Math.PI/2+(Math.random()-.5)*1.2, velocity=4+Math.random()*12;
-      particles.push({x:400+(Math.random()-.5)*20,y:rocketY+112,vx:Math.cos(angle)*velocity,vy:Math.sin(angle)*velocity-6,life:1,color:'#7dd3fc',size:3+Math.random()*7,decay:.025+Math.random()*.02});
+      particles.push({x:400+(Math.random()-.5)*20,y:rocketY+185,vx:Math.cos(angle)*velocity,vy:Math.sin(angle)*velocity-6,life:1,color:'#7dd3fc',size:3+Math.random()*7,decay:.025+Math.random()*.02});
     }
     for(let i=particles.length-1;i>=0;i--){
       const part=particles[i];part.x+=part.vx*dt*1.5;part.y+=part.vy*dt*1.5;part.life-=part.decay||.01;part.size*=.98;
@@ -27543,7 +27544,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     if(!crashed){
       const tilt=flying?Math.sin(now/300)*.08:Math.sin(now/900)*.012;
       const bob=flying?Math.sin(now/400)*8:Math.sin(now/500)*2;
-      drawRocket(ctx,400,rocketY+bob,tilt,1.3,flying);
+      drawRocket(ctx,400,rocketY+bob,tilt,1.55,flying);
     }
 
     if(explosionAlpha>0){
@@ -27560,7 +27561,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     const palette=['#f03043','#ff9800','#ffeb3b','#ff5722','#ff6f00','#ffcc55','#fff','#65caff'];
     for(let i=0;i<180;i++){
       const angle=Math.random()*Math.PI*2, speed=45+Math.random()*190;
-      particles.push({x:400,y:300,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed-24,life:.72+Math.random()*.42,color:palette[i%palette.length],size:3+Math.random()*8,decay:.9});
+      particles.push({x:400,y:370,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed-24,life:.72+Math.random()*.42,color:palette[i%palette.length],size:3+Math.random()*8,decay:.9});
     }
     if(particles.length>150)particles=particles.slice(-150);
     stage?.classList.add('crashed','exploding');
@@ -27601,20 +27602,34 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     const button=$('rcSound'), label=$('rcSoundLabel'); if(!button)return;
     button.classList.toggle('muted',!soundEnabled); button.classList.toggle('active',soundEnabled);
     button.setAttribute('aria-pressed',String(soundEnabled));
-    const icon=button.querySelector('.icon'); if(icon)icon.textContent=soundEnabled?'🔊':'🔇';
-    if(label)label.textContent=soundEnabled?'ВЫКЛЮЧИТЬ ЗВУК':'ВКЛЮЧИТЬ ЗВУК';
+    const icon=button.querySelector('.icon'); if(icon)icon.textContent=soundEnabled?'♫':'♪';
+    if(label)label.textContent=soundEnabled?'МУЗЫКА ВКЛЮЧЕНА':'ВКЛЮЧИТЬ МУЗЫКУ';
+    button.title=soundEnabled?'Выключить фоновую музыку':'Включить фоновую музыку';
   }
   async function toggleSound(){
     if(!bgMusic)return;
     if(soundEnabled){bgMusic.pause();soundEnabled=false;updateSoundUI();return;}
     try{
       bgMusic.volume=.28;
-      if(!bgMusic.getAttribute('src')){musicSourceIndex=0;bgMusic.src=MUSIC_URLS[musicSourceIndex];bgMusic.load();}
+      bgMusic.loop=true;
+      bgMusic.preload='none';
+      if(!bgMusic.getAttribute('src')){
+        musicSourceIndex=0;
+        bgMusic.src=MUSIC_URLS[musicSourceIndex];
+        bgMusic.load();
+      }
+      // Call play directly from the user's tap; Telegram WebView may block autoplay otherwise.
       const result=bgMusic.play();
-      if(result&&typeof result.then==='function')await result;
       soundEnabled=true;
-    }catch(_){soundEnabled=false;showError('Музыка не загрузилась. Проверь, что MP3 доступен по ссылке в GitHub.',3500);}
-    updateSoundUI();
+      updateSoundUI();
+      if(result&&typeof result.then==='function')await result;
+      if(bgMusic.paused)throw new Error('Браузер остановил воспроизведение. Нажми «Включить музыку» ещё раз.');
+    }catch(error){
+      soundEnabled=false;
+      updateSoundUI();
+      const reason=error?.name==='NotAllowedError'?'Telegram не разрешил воспроизведение. Нажми кнопку музыки ещё раз.':'Не удалось загрузить MP3. Проверь доступность GitHub или подключение к интернету.';
+      showError(reason,4500);
+    }
   }
 
   function ensure(){
@@ -27632,7 +27647,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
       <div class="history-list" id="rcHistory" aria-label="История раундов"></div>
       <div class="rocket-area" id="rcStage">
         <div class="center-display"><div class="multiplier-badge" id="rcMulti">1.00x</div><div class="status-badge" id="rcStatus">СОЕДИНЕНИЕ С СЕРВЕРОМ</div></div>
-        <canvas id="crashCanvas" width="800" height="400" aria-label="Анимация ракеты Crash"></canvas>
+        <canvas id="crashCanvas" width="800" height="600" aria-label="Анимация ракеты Crash"></canvas>
       </div>
       <div class="controls-area">
         <div class="stake-head"><span class="input-label" id="rcAmountLabel">СУММА СТАВКИ · ₽</span><span class="stake-limit" id="rcStakeLimit">ЗАГРУЗКА ЛИМИТА…</span></div>
@@ -27645,24 +27660,24 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
         <div class="stake-presets" id="rcStakePresets" aria-label="Быстрые суммы ставки"><button type="button" data-stake-preset="100">100 ₽</button><button type="button" data-stake-preset="500">500 ₽</button><button type="button" data-stake-preset="1000">1 000 ₽</button><button type="button" data-stake-preset="5000">5 000 ₽</button></div>
         <div class="stake-preview" id="rcStakePreview">Ставка загружается…</div>
         <button id="rcAction" class="action-btn btn-bet" type="button" disabled><span class="btn-icon">🚀</span><span class="btn-text"><span class="btn-main" id="rcActionMain">СОЕДИНЕНИЕ…</span><span class="btn-sub" id="rcActionSub">Ставка на следующий раунд</span></span></button>
-        <button id="rcSound" class="sound-btn muted" type="button" aria-pressed="false"><span class="icon">🔇</span><span class="label" id="rcSoundLabel">ВКЛЮЧИТЬ ЗВУК</span></button>
+        <button id="rcSound" class="sound-btn muted" type="button" aria-pressed="false"><span class="icon">♪</span><span class="label" id="rcSoundLabel">ВКЛЮЧИТЬ МУЗЫКУ</span></button>
         <div class="rc-server-note" id="rcServerNote">СТАВКИ И ВЫПЛАТЫ ПОДТВЕРЖДАЮТСЯ СЕРВЕРОМ.</div>
       </div>
       <div class="live-bets-section">
         <div class="section-title"><span>Все ставки</span><span class="online-count" id="rcBetCount">0 ставок</span><span class="online-count" id="rcOnline">Подключение…</span></div>
         <div class="table-container"><table class="bets-table"><thead><tr><th class="col-user">Игрок</th><th class="col-bet">Ставка</th><th class="col-multi">Коэфф.</th><th class="col-profit">Выплата</th></tr></thead><tbody id="rcBets"><tr><td colspan="4" style="text-align:center;color:#8195ad;padding:18px">Загрузка ставок…</td></tr></tbody></table></div>
       </div>
-    </div><div class="rc-win-toast" id="rcWinToast" aria-hidden="true" role="status" aria-live="polite"><div class="rc-win-card"><button class="rc-win-close" id="rcWinClose" type="button" aria-label="Закрыть уведомление">×</button><div class="rc-win-icon">✓</div><div class="rc-win-kicker">RESSELL CRASH · WIN</div><div class="rc-win-title">ВЫИГРЫШ ЗАФИКСИРОВАН</div><div class="rc-win-amount" id="rcWinAmount">+0 ₽</div><div class="rc-win-meta" id="rcWinMeta">Выплата зачислена на баланс</div><button class="rc-win-ok" id="rcWinOk" type="button">ПОНЯТНО</button></div></div><audio id="rcBgMusic" loop preload="none" playsinline></audio>`;
+    </div><div class="rc-win-toast" id="rcWinToast" aria-hidden="true" role="status" aria-live="polite"><div class="rc-win-card" tabindex="0"><div class="rc-win-icon" aria-hidden="true">✓</div><div class="rc-win-copy"><div class="rc-win-kicker">RESSELL CRASH · ВЫИГРЫШ</div><div class="rc-win-amount" id="rcWinAmount">+0 ₽</div><div class="rc-win-meta" id="rcWinMeta">2.00x · зачислено на баланс</div></div><button class="rc-win-close" id="rcWinClose" type="button" aria-label="Закрыть уведомление">×</button></div></div><audio id="rcBgMusic" loop preload="none" playsinline webkit-playsinline></audio>`;
     document.body.appendChild(overlay);
 
     amountInput=$('rcAmount'); autoInput=$('rcAuto'); actionBtn=$('rcAction'); stage=$('rcStage');
     multiEl=$('rcMulti'); statusEl=$('rcStatus'); canvas=$('crashCanvas'); bgMusic=$('rcBgMusic');
-    $('rcWinClose').addEventListener('click',hideWinToast);
-    $('rcWinOk').addEventListener('click',hideWinToast);
+    $('rcWinToast').addEventListener('click',event=>{if(event.target.closest('.rc-win-card'))hideWinToast();});
     initCanvas();
     $('rcClose').addEventListener('click',close);
     $('rcSound').addEventListener('click',toggleSound);
     bgMusic.removeAttribute('src');
+    updateSoundUI();
     bgMusic.addEventListener('error',()=>{
       if(musicSourceIndex < MUSIC_URLS.length-1){musicSourceIndex++;bgMusic.src=MUSIC_URLS[musicSourceIndex];bgMusic.load();if(soundEnabled)bgMusic.play().catch(()=>{});return;}
       soundEnabled=false;updateSoundUI();if(statusEl)statusEl.textContent='МУЗЫКА НЕДОСТУПНА — ПРОВЕРЬ MP3 В РЕПОЗИТОРИИ';
@@ -27714,7 +27729,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
   function resizeCanvasQuality(){
     if(!canvas||!canvasCtx)return;
     const dpr=Math.min(1.5,Math.max(1,window.devicePixelRatio||1));
-    const width=Math.round(800*dpr),height=Math.round(400*dpr);
+    const width=Math.round(800*dpr),height=Math.round(600*dpr);
     if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;canvasCtx.setTransform(dpr,0,0,dpr,0,0);animationLastFrame=0;}
   }
 
@@ -27763,7 +27778,14 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
   function hideWinToast(){
     const toast=$('rcWinToast');
     if(winToastTimer){clearTimeout(winToastTimer);winToastTimer=null;}
-    if(toast){toast.classList.remove('visible');toast.setAttribute('aria-hidden','true');}
+    if(!toast||!toast.classList.contains('visible'))return;
+    if(winToastHideTimer)clearTimeout(winToastHideTimer);
+    toast.classList.add('closing');
+    winToastHideTimer=setTimeout(()=>{
+      toast.classList.remove('visible','closing');
+      toast.setAttribute('aria-hidden','true');
+      winToastHideTimer=null;
+    },170);
   }
   function showWinToast(payout,multiplier,betId){
     const amount=Math.max(0,Math.floor(Number(payout)||0));
@@ -27775,10 +27797,12 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     const toast=$('rcWinToast'), amountEl=$('rcWinAmount'), meta=$('rcWinMeta');
     if(!toast||!amountEl||!meta)return;
     amountEl.textContent='+'+displayMoney(amount);
-    meta.textContent=`${multi.toFixed(2)}x · Выплата зачислена на баланс`;
+    meta.textContent=`${multi.toFixed(2)}x · выплата зачислена`;
+    if(winToastHideTimer){clearTimeout(winToastHideTimer);winToastHideTimer=null;}
+    toast.classList.remove('closing');
     toast.classList.add('visible');toast.setAttribute('aria-hidden','false');
     if(winToastTimer)clearTimeout(winToastTimer);
-    winToastTimer=setTimeout(hideWinToast,5600);
+    winToastTimer=setTimeout(hideWinToast,4300);
     try{window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred?.('success');}catch(_){}
   }
 
@@ -27829,7 +27853,15 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
 
   function pollDelay(){
     if(document.hidden)return 3500;
-    return state?.status==='flying'?1100:2200;
+    if(state?.status==='waiting'){
+      const remaining=Number(state.starts_at||0)-localNow-(Date.now()-lastStateAt)/1000;
+      // Poll faster only near the start line; prevents the visible 2–3 second late launch.
+      if(remaining<=2.6)return 220;
+      if(remaining<=5)return 650;
+      return 1250;
+    }
+    if(state?.status==='flying')return 550;
+    return 850;
   }
   function schedulePoll(delay){
     clearTimeout(pollTimer); pollTimer=null;
@@ -28134,4 +28166,59 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
 @media(prefers-reduced-motion:reduce){
   #resellCrashOverlay .rc-win-toast.visible,#resellCrashOverlay .rc-win-card{animation:none!important;}
 }
+</style>
+
+
+<style id="resell-crash-polish-v5">
+/* A true 4:3 arena: the rocket scene fills the phone width without black letterbox bars. */
+#resellCrashOverlay .rocket-area{
+  position:relative!important;width:100%!important;height:auto!important;aspect-ratio:4/3!important;
+  min-height:0!important;max-height:none!important;flex:0 0 auto!important;overflow:hidden!important;
+  margin:8px 0 12px!important;border-radius:20px!important;background:#020407!important;
+  border:2px solid rgba(140,158,181,.18)!important;box-shadow:inset 0 0 36px rgba(0,0,0,.68),0 12px 30px rgba(0,0,0,.18)!important;
+}
+#resellCrashOverlay #crashCanvas{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;display:block!important;object-fit:fill!important;}
+#resellCrashOverlay .center-display{top:38%!important;z-index:4!important;pointer-events:none!important;}
+#resellCrashOverlay .multiplier-badge{font-size:clamp(42px,12vw,58px)!important;}
+#resellCrashOverlay .rc-win-toast{
+  position:fixed!important;z-index:100200!important;left:0!important;right:0!important;top:auto!important;bottom:0!important;
+  display:none!important;align-items:flex-end!important;justify-content:center!important;
+  padding:0 14px calc(14px + env(safe-area-inset-bottom,0px))!important;
+  background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  pointer-events:none!important;opacity:0;transform:translateY(12px);
+}
+#resellCrashOverlay .rc-win-toast.visible{
+  display:flex!important;opacity:1;transform:translateY(0);animation:rcToastIn .28s cubic-bezier(.2,.8,.2,1) both!important;
+}
+#resellCrashOverlay .rc-win-toast.closing{opacity:0!important;transform:translateY(14px)!important;transition:opacity .16s ease,transform .16s ease!important;}
+#resellCrashOverlay .rc-win-card{
+  position:relative!important;display:grid!important;grid-template-columns:36px minmax(0,1fr)!important;align-items:center!important;gap:10px!important;
+  width:min(100%,360px)!important;min-height:72px!important;padding:11px 42px 11px 12px!important;margin:0 auto!important;
+  border:1px solid rgba(153,255,190,.34)!important;border-radius:19px!important;text-align:left!important;overflow:hidden!important;
+  background:linear-gradient(135deg,rgba(24,67,45,.94),rgba(7,25,18,.92) 72%,rgba(12,48,29,.94))!important;
+  box-shadow:0 12px 38px rgba(0,0,0,.38),0 0 22px rgba(63,225,120,.12),inset 0 1px 0 rgba(255,255,255,.17)!important;
+  -webkit-backdrop-filter:blur(24px) saturate(1.35)!important;backdrop-filter:blur(24px) saturate(1.35)!important;
+  animation:rcToastCardIn .32s cubic-bezier(.2,.8,.2,1) both!important;pointer-events:auto!important;cursor:pointer!important;
+}
+#resellCrashOverlay .rc-win-card:before{content:"";position:absolute;inset:0 0 auto;height:1px;background:linear-gradient(90deg,transparent,rgba(210,255,221,.8),transparent);}
+#resellCrashOverlay .rc-win-icon{display:grid!important;place-items:center!important;width:36px!important;height:36px!important;margin:0!important;border-radius:12px!important;
+  border:1px solid rgba(154,255,178,.42)!important;background:linear-gradient(145deg,rgba(96,255,143,.2),rgba(39,155,83,.12))!important;
+  color:#a7ffbd!important;font:900 20px/1 system-ui!important;box-shadow:0 0 18px rgba(66,230,126,.13)!important;}
+#resellCrashOverlay .rc-win-copy{display:flex!important;flex-direction:column!important;gap:3px!important;min-width:0!important;}
+#resellCrashOverlay .rc-win-kicker{color:#9bc9a8!important;font:900 7px/1.1 Montserrat,sans-serif!important;letter-spacing:1.15px!important;}
+#resellCrashOverlay .rc-win-amount{display:block!important;margin:0!important;color:#b1ffc0!important;font:950 clamp(17px,5vw,21px)/1.08 Montserrat,sans-serif!important;letter-spacing:-.45px!important;text-shadow:0 0 16px rgba(86,255,138,.2)!important;overflow-wrap:anywhere!important;}
+#resellCrashOverlay .rc-win-meta{display:block!important;margin:0!important;color:#b0c9b8!important;font:750 8px/1.2 Montserrat,sans-serif!important;}
+#resellCrashOverlay .rc-win-close{position:absolute!important;right:8px!important;top:8px!important;width:24px!important;height:24px!important;padding:0!important;
+  display:grid!important;place-items:center!important;border:1px solid rgba(255,255,255,.13)!important;border-radius:50%!important;
+  background:rgba(255,255,255,.07)!important;color:#eaffef!important;font:500 17px/1 system-ui!important;}
+#resellCrashOverlay .rc-win-title,#resellCrashOverlay .rc-win-ok{display:none!important;}
+#resellCrashOverlay .sound-btn .icon{font-size:18px!important;}
+@keyframes rcToastIn{from{opacity:0;transform:translateY(15px)}to{opacity:1;transform:translateY(0)}}
+@keyframes rcToastCardIn{from{opacity:0;transform:translateY(18px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(max-width:390px){
+  #resellCrashOverlay .rocket-area{border-radius:17px!important;margin-top:7px!important;}
+  #resellCrashOverlay .rc-win-toast{padding-left:10px!important;padding-right:10px!important;}
+  #resellCrashOverlay .rc-win-card{min-height:68px!important;border-radius:17px!important;}
+}
+@media(prefers-reduced-motion:reduce){#resellCrashOverlay .rc-win-toast.visible,#resellCrashOverlay .rc-win-card{animation:none!important;transition:none!important;}}
 </style>
