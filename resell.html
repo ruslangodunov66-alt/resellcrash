@@ -27642,6 +27642,9 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
       const raw=Math.max(0,Math.min(1,Math.log(Math.max(1,displayMultiplier))/Math.log(20)));
       visualProgress+=(raw-visualProgress)*(1-Math.exp(-dt*8));
       const text=displayMultiplier.toFixed(2)+'x'; if(multiEl.textContent!==text)multiEl.textContent=text;
+      // Keep the cash-out amount in lockstep with the smoothly animated coefficient,
+      // rather than waiting for the slower server-state polling cycle.
+      updateCashoutAmount();
       const tier=displayMultiplier<2?'#ffffff':displayMultiplier<5?'#3b95ff':displayMultiplier<10?'#ffb347':'#55e58c';
       multiEl.style.color=tier;
     }else{
@@ -27865,6 +27868,16 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     try{window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred?.('success');}catch(_){}
   }
 
+  function updateCashoutAmount(){
+    if(!actionBtn || !state || state.status!=='flying')return;
+    const bet=state.my_bet;
+    if(!bet || bet.status!=='active')return;
+    const amountEl=actionBtn.querySelector('#rcCashoutAmount');
+    if(!amountEl)return;
+    const next='~'+displayMoney(Number(bet.amount||0)*Math.max(1,displayMultiplier));
+    if(amountEl.textContent!==next)amountEl.textContent=next;
+  }
+
   function renderRound(){
     if(!state||!actionBtn)return;
     const status=String(state.status||''), bet=state.my_bet||null;
@@ -27894,7 +27907,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     if(mutationBusy){
       actionBtn.innerHTML='<span class="btn-icon">…</span><span class="btn-text"><span class="btn-main">ОБРАБОТКА</span><span class="btn-sub">Ожидаем подтверждение сервера</span></span>';
     }else if(canCash){
-      actionBtn.innerHTML=`<span class="btn-icon">↗</span><span class="btn-text"><span class="btn-main">ЗАБРАТЬ ВЫИГРЫШ</span><span class="btn-sub">~${displayMoney(Number(bet.amount)*Math.max(1,displayMultiplier))}</span></span>`;
+      actionBtn.innerHTML=`<span class="btn-icon">↗</span><span class="btn-text"><span class="btn-main">ЗАБРАТЬ ВЫИГРЫШ</span><span class="btn-sub"><span id="rcCashoutAmount">~${displayMoney(Number(bet.amount)*Math.max(1,displayMultiplier))}</span></span></span>`;
     }else{
       const main=noFunds?'НЕДОСТАТОЧНО СРЕДСТВ':canBet?'СДЕЛАТЬ СТАВКУ':bet?.status==='lost'?'СТАВКА СГОРЕЛА':bet?.status==='cashed_out'||bet?.status==='auto_cashout'?'ВЫИГРЫШ ЗАФИКСИРОВАН':status==='waiting'?'РАУНД НАЧИНАЕТСЯ':'СЛЕДУЮЩИЙ РАУНД';
       const sub=noFunds?'Минимальная ставка — 10 ₽':bet?.status==='active'?'Ставка принята сервером':status==='waiting'?'На следующий раунд':'Ожидайте новый раунд';
@@ -28232,6 +28245,18 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
 @media(prefers-reduced-motion:reduce){
   #resellCrashOverlay .rc-win-toast.visible,#resellCrashOverlay .rc-win-card{animation:none!important;}
 }
+</style>
+
+<style id="resell-crash-cashout-layout-smooth-v1">
+#resellCrashOverlay .controls-area{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:0!important;}
+#resellCrashOverlay #rcAction{position:relative!important;inset:auto!important;display:flex!important;flex:0 0 auto!important;float:none!important;clear:both!important;width:100%!important;max-width:100%!important;min-height:76px!important;height:auto!important;margin:0 0 18px!important;padding:14px 12px!important;z-index:2!important;transform:none;}
+#resellCrashOverlay #rcAction .btn-text{position:relative!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:4px!important;width:100%!important;min-width:0!important;}
+#resellCrashOverlay #rcAction .btn-sub{display:block!important;max-width:100%!important;white-space:nowrap!important;font-variant-numeric:tabular-nums!important;line-height:1.25!important;}
+#resellCrashOverlay #rcCashoutAmount{display:inline-block!important;min-width:9ch!important;font-variant-numeric:tabular-nums!important;transition:none!important;}
+#resellCrashOverlay .stake-head{position:relative!important;display:flex!important;flex:0 0 auto!important;clear:both!important;width:100%!important;margin-top:0!important;padding-top:2px!important;z-index:1!important;}
+#resellCrashOverlay .stake-limit{white-space:normal!important;overflow-wrap:anywhere!important;line-height:1.4!important;}
+#resellCrashOverlay .stake-preview{position:relative!important;display:block!important;clear:both!important;width:100%!important;min-height:30px!important;margin-top:9px!important;line-height:1.5!important;overflow-wrap:anywhere!important;}
+@media(max-width:390px){#resellCrashOverlay #rcAction{min-height:72px!important;margin-bottom:16px!important;padding:12px 8px!important}#resellCrashOverlay .stake-head{align-items:flex-start!important}#resellCrashOverlay .stake-limit{max-width:60%!important;font-size:7px!important}}
 </style>
 
 
