@@ -27320,7 +27320,9 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
   let nextPollDelay = 1300;
 
   function uid(){
-    const id = String(core().getUserId?.() || '').trim();
+    // Core identity is preferred; Telegram's live user id is only a path hint.
+    // Server authorization still requires a valid RESSELL session / initData.
+    const id = String(core().getUserId?.() || core().uid?.() || window.Telegram?.WebApp?.initDataUnsafe?.user?.id || '').trim();
     return /^\d+$/.test(id) ? id : '';
   }
   function displayMoney(rub){
@@ -27407,7 +27409,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     const c = core(), id = uid();
     if (!id) throw new Error('Telegram ID ещё не получен. Закрой и снова открой RESSELL через Telegram.');
     if (typeof c.apiFetch !== 'function') throw new Error('Защищённая сессия RESSELL ещё запускается.');
-    const options = {method, cache:'no-store', headers:{'Accept':'application/json'}};
+    const options = {method, cache:'no-store', timeoutMs:12000, headers:{'Accept':'application/json'}};
     if (body){
       options.headers['Content-Type'] = 'application/json';
       options.body = JSON.stringify({...body, tg_id:Number(id)});
@@ -27860,7 +27862,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
       if(remaining<=5)return 650;
       return 1250;
     }
-    if(state?.status==='flying')return 550;
+    if(state?.status==='flying')return 750;
     return 850;
   }
   function schedulePoll(delay){
@@ -27877,6 +27879,7 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
     try{
       const data=await api(`/games/crash/state/${encodeURIComponent(uid())}`);
       if(!data||!['waiting','flying','crashed'].includes(String(data.status))||!Number.isFinite(Number(data.round_id)))throw new Error('Сервер вернул неполное состояние Crash.');
+      if(!Object.prototype.hasOwnProperty.call(data,'balance')||!Number.isFinite(Number(data.balance))||Number(data.balance)<0)throw new Error('Сервер не вернул действительный баланс ReSell. Ставки временно заблокированы.');
       const now=performance.now(), roundKey=String(data.round_id), previousRound=state?.round_id;
       const previousBet=state?.my_bet||null;
       if(data.status==='flying'){
@@ -27902,7 +27905,8 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
       delay=pollDelay();
     }catch(error){
       showError(error,4000);
-      delay=3500;
+      try{console.warn('[RESSELL CRASH] state request failed:',String(error?.message||error));}catch(_){}
+      delay=2500;
     }finally{
       pollInFlight=false;
       if(overlay?.classList.contains('open')){
@@ -27965,8 +27969,11 @@ body.dubai-mode .avx-unlock-card {border:1px solid rgba(218,184,119,.38)!importa
       let attempts=0;
       while((!uid()||typeof core().apiFetch!=='function')&&attempts<20&&overlay.classList.contains('open')){await sleep(250);attempts++;}
       if(!uid())throw new Error('Не удалось получить Telegram ID. Открой RESSELL через кнопку бота.');
-      await loadCurrency();
+      // Do not wait for an optional currency lookup before loading the game state.
+      // A slow Dubai currency endpoint must not consume the next betting window.
+      const currencyTask=loadCurrency();
       await poll();
+      await currencyTask;
     }catch(error){showError(error);schedulePoll(3000);}
     finally{opening=false;}
   }
