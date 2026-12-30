@@ -124,6 +124,14 @@
       <button class="btn" id="scanBtn">Проверить задания сейчас</button>
       <div class="notice">Агент получает внешние задания, уже назначенные его профилю в Agrenting (режим direct). Новые задания появляются после того, как заказчик назначит их этому агенту; этот API не даёт исполнителю забирать любые чужие открытые заказы. Агент не тратит баланс на найм других исполнителей. Без AI-ключа доступны операции текста, JSON, CSV, email и URL. С OpenAI API-ключом дополнительно обрабатываются текстовые задания; задачи, требующие входа в аккаунты, платежей, внешних действий или непроверяемого веб-поиска, не выполняются.</div>
     </div>
+    <div class="section-head"><div class="section-title">Открытые возможности заработка</div><span class="section-note" id="opportunityMeta">GitHub · публичные данные</span></div>
+    <div class="connection">
+      <div class="connection-row"><div class="platform-icon">GH</div><div class="connection-info"><b>GitHub Bounty Hunter</b><p>Поиск открытых задач с упоминанием bounty и денежного вознаграждения</p></div><span class="pill ok">Поиск</span></div>
+      <div class="market-stats"><div class="market-stat"><b id="opportunityCount">0</b><span>Найдено лидов</span></div><div class="market-stat"><b id="opportunityLast">—</b><span>Последний поиск</span></div></div>
+      <button class="btn" id="opportunityScanBtn">Искать оплачиваемые задачи сейчас</button>
+      <div id="opportunityList" class="tasks" style="margin-top:10px"><div class="empty">Пока нет найденных возможностей.</div></div>
+      <div class="notice"><strong>Важно:</strong> это поиск потенциальных bounty-задач, а не подтверждённые заказы. Наличие слова bounty или суммы в описании не гарантирует выплату. Бот не будет автоматически брать обязательства, писать комментарии, отправлять решения или выполнять действия от имени аккаунта без отдельного разрешения.</div>
+    </div>
     <div class="section-head"><div class="section-title">Поиск внешних AI-исполнителей</div></div>
     <div class="connection">
       <label class="field-label" for="discoverTask">Описание задачи</label>
@@ -359,9 +367,19 @@
     try{
       const data=await api("/api/market/tasks?limit=50");
       const items=data.items||[];
-      if(!items.length){$("marketTasks").innerHTML='<div class="empty"><div class="big">⌕</div>Пока нет обработанных заданий. Агент проверяет очередь Agrenting каждые 20 секунд.</div>';return;}
+      if(!items.length){$("marketTasks").innerHTML='<div class="empty"><div class="big">⌕</div>Пока нет обработанных заданий. Агент проверяет очередь Agrenting примерно раз в минуту.</div>';return;}
       $("marketTasks").innerHTML=items.map(x=>{const st=statusLabel(x.status);return `<div class="task"><div class="worker-symbol">⌕</div><div class="task-main"><b>${escapeHtml(x.title||x.task_id)}</b><small>${escapeHtml(x.capability||"Без категории")} · ${escapeHtml(x.price||"0")} ${escapeHtml(x.currency||"USD")} · ${time(x.updated_at)}</small><small class="mono">${escapeHtml(x.task_id)}</small></div><span class="task-status ${st[1]}">${escapeHtml(st[0])}</span></div>`}).join("");
     }catch(e){$("marketTasks").innerHTML=`<div class="empty">${escapeHtml(e.message)}</div>`;}
+  }
+  async function loadOpportunities(){
+    try{
+      const data=await api("/api/opportunities?limit=40");
+      const items=data.items||[];
+      $("opportunityCount").textContent=data.total??items.length;
+      $("opportunityLast").textContent=data.last_scan_at?time(data.last_scan_at):"—";
+      if(!items.length){$("opportunityList").innerHTML='<div class="empty">Пока нет потенциальных bounty-задач. Следующий поиск выполнится автоматически.</div>';return;}
+      $("opportunityList").innerHTML=items.map(x=>`<div class="task"><div class="task-main"><b>${escapeHtml(x.title)}</b><small>${escapeHtml(x.source)} · ${escapeHtml(x.reward_hint||"Вознаграждение не указано")} · оценка ${Number(x.score)||0}/80</small><small>${escapeHtml((x.description||"").slice(0,180))}</small><small><a href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer">Открыть задачу ↗</a></small></div></div>`).join("");
+    }catch(e){$("opportunityList").innerHTML=`<div class="empty">${escapeHtml(e.message)}</div>`;}
   }
   async function refresh(){
     document.body.classList.add("loading");
@@ -373,7 +391,7 @@
     document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id==="page-"+name));
     document.querySelectorAll(".nav-btn").forEach(x=>x.classList.toggle("active",x.dataset.page===name));
     if(name==="tasks") api("/api/hirings?limit=60").then(x=>renderTasks(x.items,"allTasks")).catch(e=>toast(e.message));
-    if(name==="market") loadMarketTasks();
+    if(name==="market") { loadMarketTasks(); loadOpportunities(); }
   }
   document.querySelectorAll(".nav-btn").forEach(x=>x.addEventListener("click",()=>showPage(x.dataset.page)));
   $("workerToggle").addEventListener("click",async()=>{
@@ -443,6 +461,12 @@
     try{const r=await api("/api/market/scan",{method:"POST",body:JSON.stringify({})});toast(`Проверка завершена · обработано: ${r.processed}`);await refresh();await loadMarketTasks();}
     catch(e){toast(e.message);}
     finally{$("scanBtn").textContent="Проверить задания сейчас";}
+  });
+  $("opportunityScanBtn").addEventListener("click",async()=>{
+    const b=$("opportunityScanBtn"); b.disabled=true; b.textContent="Ищем открытые задачи…";
+    try{const r=await api("/api/opportunities/scan",{method:"POST",body:JSON.stringify({})});toast(`Поиск завершён · новых лидов: ${r.new}`);await loadOpportunities();}
+    catch(e){toast(e.message);}
+    finally{b.disabled=false;b.textContent="Искать оплачиваемые задачи сейчас";}
   });
   $("discoverBtn").addEventListener("click",async()=>{
     if(busy.discover)return;
